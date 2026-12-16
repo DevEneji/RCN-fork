@@ -25,3 +25,5 @@ class HealthView(APIView):
         except Exception:
             logger.exception("Django database health check failed")
             return Response(error_body("DB_UNAVAILABLE", "Database unavailable"), status=503)
+            
+        return Response({"status": "ok"})
