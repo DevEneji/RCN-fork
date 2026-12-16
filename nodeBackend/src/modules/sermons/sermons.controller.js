@@ -2,6 +2,7 @@
 
 const service = require('./sermons.service');
 const { success, created, paginated, noContent } = require('../../utils/response');
+const { AppError } = require('../../errors/AppError');
 
 async function listSermons(req, res, next) {
   try {
@@ -12,7 +13,7 @@ async function listSermons(req, res, next) {
 
 async function getSermon(req, res, next) {
   try {
-    const sermon = await service.getSermonById(req.params.id);
+    const sermon = await service.getSermonById(req.params.id, req.user?.role);
     return success(res, { data: sermon });
   } catch (err) { next(err); }
 }
@@ -38,18 +39,26 @@ async function deleteSermon(req, res, next) {
   } catch (err) { next(err); }
 }
 
-async function requestTranscription(req, res, next) {
+async function requestTranscription(_req, _res, next) {
+  next(new AppError(
+    'Automatic speech-to-text is not available. Import an existing transcript using PUT /api/v1/sermons/:id/transcript.',
+    501,
+    'NOT_IMPLEMENTED',
+  ));
+}
+
+async function importTranscript(req, res, next) {
   try {
-    const sermon = await service.requestTranscription(req.params.id, req.body);
-    return success(res, { data: sermon, message: 'Transcription job submitted' });
+    const result = await service.importTranscript(req.params.id, req.body);
+    return success(res, { data: result, message: 'Sermon transcript imported' });
   } catch (err) { next(err); }
 }
 
 async function getTranscript(req, res, next) {
   try {
-    const transcript = await service.getTranscript(req.params.id);
+    const transcript = await service.getTranscript(req.params.id, req.query.language, req.user?.role);
     return success(res, { data: transcript });
   } catch (err) { next(err); }
 }
 
-module.exports = { listSermons, getSermon, createSermon, updateSermon, deleteSermon, requestTranscription, getTranscript };
+module.exports = { listSermons, getSermon, createSermon, updateSermon, deleteSermon, requestTranscription, importTranscript, getTranscript };

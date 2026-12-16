@@ -36,14 +36,15 @@ const authLimiter = rateLimit({
 });
 
 /**
- * Strict limiter for webhook endpoints.
+ * Public form limiter for anonymous submissions.
  */
-const webhookLimiter = rateLimit({
-  windowMs: 60000,
-  max: 50,
+const contactLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
   standardHeaders: true,
   legacyHeaders: false,
+  message: { success: false, message: 'Too many submissions. Please try again later.', code: 'CONTACT_RATE_LIMIT_EXCEEDED' },
   skip: () => env.isTest,
 });
 
-module.exports = { apiLimiter, authLimiter, webhookLimiter };
+module.exports = { apiLimiter, authLimiter, contactLimiter };

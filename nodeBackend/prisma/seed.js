@@ -8,10 +8,14 @@
 
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
+require('dotenv').config();
 
 const prisma = new PrismaClient();
 
 async function main() {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Database seeding is disabled in production. Use a controlled administrator bootstrap procedure.');
+  }
   console.log('🌱  Seeding database...');
 
   const saltRounds = 12;

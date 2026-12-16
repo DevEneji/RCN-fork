@@ -40,9 +40,8 @@
     "multer": "^1.4.5-lts.1",
     "pino": "^9.5.0",
     "pino-pretty": "^11.3.0",
-    "stripe": "^17.3.1",
-    "uuid": "^10.0.0",
     "swagger-ui-express": "^5.0.1",
+    "uuid": "^10.0.0",
     "yamljs": "^0.3.0"
   },
   "devDependencies": {
@@ -57,7 +56,9 @@
   },
   "jest": {
     "testEnvironment": "node",
-    "setupFiles": ["./tests/setup.js"],
+    "setupFiles": [
+      "./tests/setup.js"
+    ],
     "testMatch": [
       "**/*.test.js",
       "**/tests/**/*.test.js"

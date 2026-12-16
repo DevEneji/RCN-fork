@@ -1,0 +1,39 @@
+# Environment variables and secrets
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Python
+__pycache__/
+*.py[cod]
+*.sqlite3
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+rcnvenv_backend/
+
+# Generated application files
+coverage/
+dist/
+build/
+**/uploads/
+*.log
+
+# Operating system files
+.DS_Store
+Thumbs.db

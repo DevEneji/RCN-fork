@@ -61,6 +61,15 @@ async function forgotPassword(req, res, next) {
   }
 }
 
+async function resendVerification(req, res, next) {
+  try {
+    const result = await authService.resendVerification(req.body.email);
+    return success(res, { data: result, message: result.message });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function resetPassword(req, res, next) {
   try {
     await authService.resetPassword(req.body.token, req.body.password);
@@ -91,6 +100,7 @@ module.exports = {
   me,
   verifyEmail,
   forgotPassword,
+  resendVerification,
   resetPassword,
   changePassword,
 };

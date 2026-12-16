@@ -19,7 +19,6 @@ const { apiLimiter } = require('./middleware/rateLimiter');
 const { errorHandler } = require('./middleware/errorHandler');
 const { notFound } = require('./middleware/notFound');
 const v1Router = require('./routes/index');
-const paymentsWebhookRouter = require('./modules/payments/payments.routes');
 
 const app = express();
 
@@ -52,12 +51,6 @@ app.use(
 );
 
 // ─────────────────────────────────────────────
-// 3. STRIPE WEBHOOK — must come BEFORE json() parser
-//    to preserve raw body for signature verification
-// ─────────────────────────────────────────────
-app.use('/api/v1/payments', paymentsWebhookRouter);
-
-// ─────────────────────────────────────────────
 // 4. BODY PARSERS
 // ─────────────────────────────────────────────
 app.use(express.json({ limit: '10mb' }));
@@ -72,8 +65,10 @@ app.use(compression());
 // 6. REQUEST LOGGING
 // ─────────────────────────────────────────────
 if (!env.isTest) {
+  morgan.token('safe-url', (req) => (req.originalUrl || req.url || '').split('?')[0]);
+  morgan.token('safe-referrer', (req) => (req.get('referrer') || '').split('?')[0]);
   app.use(
-    morgan('combined', {
+    morgan(':remote-addr - :remote-user [:date[clf]] ":method :safe-url HTTP/:http-version" :status :res[content-length] ":safe-referrer" ":user-agent"', {
       stream: { write: (message) => logger.info(message.trim()) },
       skip: (req) => req.url === '/api/v1/health',
     }),
@@ -99,9 +94,11 @@ app.use('/api/v1', v1Router);
 // 9. SWAGGER UI
 // ─────────────────────────────────────────────
 try {
+  if (env.isProduction && process.env.EXPOSE_API_DOCS !== 'true') {
+    throw new Error('Swagger UI is disabled in production');
+  }
   const swaggerUi = require('swagger-ui-express');
   const YAML = require('yamljs');
-  const path = require('path');
   const swaggerDoc = YAML.load(path.join(__dirname, 'docs', 'openapi.yaml'));
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerDoc, {
     customSiteTitle: 'Church API Docs',

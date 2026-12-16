@@ -37,12 +37,16 @@ async function authenticate(req, _res, next) {
         role: true,
         isActive: true,
         isEmailVerified: true,
+        tokenVersion: true,
         profile: { select: { id: true, firstName: true, lastName: true } },
       },
     });
 
     if (!user || !user.isActive) {
       throw new AuthenticationError('Account not found or inactive');
+    }
+    if ((decoded.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+      throw new AuthenticationError('Session has been revoked. Please log in again.');
     }
 
     req.user = user;

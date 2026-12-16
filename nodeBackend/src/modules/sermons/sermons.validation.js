@@ -50,9 +50,18 @@ const transcriptionJobSchema = Joi.object({
   language: Joi.string().max(10).default('en'),
 });
 
+const transcriptImportSchema = Joi.object({
+  format: Joi.string().valid('text', 'srt', 'vtt').default('text'),
+  content: Joi.string().trim().min(1).max(1000000).required(),
+  language: Joi.string().pattern(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/).default('en'),
+  source: Joi.string().valid('manual', 'youtube_captions').default('manual'),
+  youtubeVideoId: Joi.string().pattern(/^[A-Za-z0-9_-]{11}$/).allow('').optional(),
+});
+
 module.exports = {
   createSermonSchema,
   updateSermonSchema,
   sermonQuerySchema,
   transcriptionJobSchema,
+  transcriptImportSchema,
 };

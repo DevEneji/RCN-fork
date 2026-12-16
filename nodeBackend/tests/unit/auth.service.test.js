@@ -14,6 +14,7 @@ jest.mock('../../src/config/database', () => ({
       findUnique: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
     },
     $disconnect: jest.fn(),
   },
@@ -60,7 +61,13 @@ describe('Auth Service', () => {
 
       expect(prisma.user.create).toHaveBeenCalledTimes(1);
       expect(result.user.email).toBe('new@church.org');
-      expect(result.message).toMatch(/verify/i);
+      expect(prisma.user.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.not.objectContaining({
+          emailVerifyToken: expect.anything(),
+          emailVerifyTokenExpiry: expect.anything(),
+        }),
+      }));
+      expect(result.message).toMatch(/email verification delivery is currently unavailable/i);
     });
 
     it('should throw ConflictError if email already exists', async () => {
@@ -147,31 +154,68 @@ describe('Auth Service', () => {
 
   // ─── FORGOT PASSWORD ─────────────────────────────────────────
   describe('forgotPassword()', () => {
-    it('should silently succeed for non-existent email (prevent enumeration)', async () => {
-      prisma.user.findUnique.mockResolvedValue(null);
-
-      const result = await authService.forgotPassword('ghost@church.org');
-
-      expect(result.message).toMatch(/if an account exists/i);
-      expect(prisma.user.update).not.toHaveBeenCalled();
-    });
-
-    it('should generate reset token for existing user', async () => {
-      prisma.user.findUnique.mockResolvedValue({ id: 'uuid-001', email: 'user@church.org' });
-      prisma.user.update.mockResolvedValue({});
-
+    it('reports that email-based recovery is unavailable without looking up an account', async () => {
       const result = await authService.forgotPassword('user@church.org');
 
-      expect(result.message).toMatch(/if an account exists/i);
-      expect(prisma.user.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: 'uuid-001' },
-          data: expect.objectContaining({
-            resetToken: expect.any(String),
-            resetTokenExpiry: expect.any(Date),
-          }),
-        }),
-      );
+      expect(result.message).toMatch(/password recovery by email is currently unavailable/i);
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+  });
+
+  // ─── LOGOUT ───────────────────────────────────────────────────
+  describe('logout()', () => {
+    it('invalidates refresh and already-issued access tokens', async () => {
+      prisma.user.update.mockResolvedValue({});
+      await authService.logout('uuid-001');
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'uuid-001' },
+        data: { refreshTokenHash: null, tokenVersion: { increment: 1 } },
+      });
+    });
+  });
+
+  // ─── EMAIL VERIFICATION ───────────────────────────────────────
+  describe('verifyEmail()', () => {
+    it('rejects an expired verification token', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'uuid-001', isEmailVerified: false,
+        emailVerifyTokenExpiry: new Date(Date.now() - 1000),
+      });
+      await expect(authService.verifyEmail('expired-token')).rejects.toThrow(BadRequestError);
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('consumes a valid verification token atomically', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'uuid-001', isEmailVerified: false,
+        emailVerifyTokenExpiry: new Date(Date.now() + 3600000),
+      });
+      prisma.user.updateMany.mockResolvedValue({ count: 1 });
+      await authService.verifyEmail('valid-verification-token');
+      expect(prisma.user.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ id: 'uuid-001', emailVerifyToken: expect.any(String) }),
+        data: { isEmailVerified: true, emailVerifyToken: null, emailVerifyTokenExpiry: null },
+      }));
+    });
+
+    it('rejects a token already consumed by another request', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'uuid-001', isEmailVerified: false,
+        emailVerifyTokenExpiry: new Date(Date.now() + 3600000),
+      });
+      prisma.user.updateMany.mockResolvedValue({ count: 0 });
+      await expect(authService.verifyEmail('valid-verification-token')).rejects.toThrow(BadRequestError);
+    });
+  });
+
+  describe('resendVerification()', () => {
+    it('reports that email delivery is unavailable without looking up an account or creating a token', async () => {
+      const result = await authService.resendVerification('user@church.org');
+
+      expect(result.message).toMatch(/email delivery is currently unavailable/i);
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
     });
   });
 
@@ -196,24 +240,97 @@ describe('Auth Service', () => {
       ).rejects.toThrow(BadRequestError);
     });
 
+
     it('should update password for valid token', async () => {
+      const crypto = require('crypto');
+      const token = 'valid-token';
+      const hashedToken = crypto
+        .createHash('sha256')
+        .update(token)
+        .digest('hex');
+
       prisma.user.findUnique.mockResolvedValue({
         id: 'uuid-001',
         resetTokenExpiry: new Date(Date.now() + 3600000),
       });
-      prisma.user.update.mockResolvedValue({});
 
-      await authService.resetPassword('valid-token', 'NewPassword1!');
+      prisma.user.updateMany.mockResolvedValue({ count: 1 });
 
-      expect(prisma.user.update).toHaveBeenCalledWith(
+      await authService.resetPassword(token, 'NewPassword1!');
+
+      // Verify that the supplied token is hashed before lookup.
+      expect(prisma.user.findUnique).toHaveBeenCalledWith(
         expect.objectContaining({
+          where: { resetToken: hashedToken },
+        }),
+      );
+
+      // Verify the token is consumed atomically, preventing concurrent reuse.
+      expect(prisma.user.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ id: 'uuid-001', resetToken: hashedToken }),
           data: expect.objectContaining({
             resetToken: null,
             resetTokenExpiry: null,
             refreshTokenHash: null,
+            tokenVersion: { increment: 1 },
+            passwordHash: expect.any(String),
           }),
         }),
       );
     });
+
   });
+  // ─── REFRESH TOKEN ROTATION ──────────────────────────────────
+  describe('refreshTokens()', () => {
+    it('rotates a valid refresh token with a conditional database update', async () => {
+      const jwt = require('jsonwebtoken');
+      const token = jwt.sign({ sub: 'uuid-001' }, process.env.JWT_REFRESH_SECRET, { expiresIn: '7d' });
+      const refreshTokenHash = await bcrypt.hash(token, 4);
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'uuid-001', email: 'user@church.org', role: 'MEMBER', isActive: true,
+        refreshTokenHash, profile: { id: 'p-001', firstName: 'Test', lastName: 'User' },
+      });
+      prisma.user.updateMany.mockResolvedValue({ count: 1 });
+
+      const result = await authService.refreshTokens(token);
+
+      expect(result.accessToken).toBeDefined();
+      expect(result.refreshToken).toBeDefined();
+      expect(prisma.user.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: 'uuid-001', isActive: true, refreshTokenHash },
+        data: { refreshTokenHash: expect.any(String) },
+      }));
+    });
+
+    it('rejects a refresh token if another request already rotated it', async () => {
+      const jwt = require('jsonwebtoken');
+      const token = jwt.sign({ sub: 'uuid-001' }, process.env.JWT_REFRESH_SECRET, { expiresIn: '7d' });
+      const refreshTokenHash = await bcrypt.hash(token, 4);
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'uuid-001', email: 'user@church.org', role: 'MEMBER', isActive: true,
+        refreshTokenHash, profile: { id: 'p-001', firstName: 'Test', lastName: 'User' },
+      });
+      prisma.user.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(authService.refreshTokens(token)).rejects.toThrow(AuthenticationError);
+    });
+  });
+
+  // ─── PASSWORD CHANGE ─────────────────────────────────────────
+  describe('changePassword()', () => {
+    it('invalidates refresh and password-reset tokens after changing the password', async () => {
+      const passwordHash = await bcrypt.hash('CurrentPassword1!', 4);
+      prisma.user.findUnique.mockResolvedValue({ id: 'uuid-001', passwordHash });
+      prisma.user.update.mockResolvedValue({});
+
+      await authService.changePassword('uuid-001', 'CurrentPassword1!', 'NewPassword1!');
+
+      expect(prisma.user.update).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: 'uuid-001' },
+        data: expect.objectContaining({ passwordHash: expect.any(String), refreshTokenHash: null, resetToken: null, resetTokenExpiry: null, tokenVersion: { increment: 1 } }),
+      }));
+    });
+  });
+
 });

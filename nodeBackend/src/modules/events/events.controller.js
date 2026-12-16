@@ -12,7 +12,7 @@ async function listEvents(req, res, next) {
 
 async function getEvent(req, res, next) {
   try {
-    const event = await service.getEventById(req.params.id);
+    const event = await service.getEventById(req.params.id, req.user?.role);
     return success(res, { data: event });
   } catch (err) { next(err); }
 }

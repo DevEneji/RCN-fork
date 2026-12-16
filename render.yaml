@@ -1,0 +1,66 @@
+envVarGroups:
+  - name: rcn-anambra-shared-auth
+    envVars:
+      - key: SERVICE_JWT_SECRET
+        generateValue: true
+
+services:
+  # Express API
+  - type: web
+    name: rcn-anambra-node-api
+    runtime: node
+    plan: free
+    region: frankfurt
+    rootDir: nodeBackend
+    buildCommand: npm ci && npx prisma generate
+    startCommand: npm start
+    healthCheckPath: /api/v1/health
+    autoDeployTrigger: off
+    envVars:
+      - fromGroup: rcn-anambra-shared-auth
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: PYTHON_SERVICE_URL
+        sync: false
+      - key: SERVICE_JWT_ISSUER
+        value: church-express
+      - key: SERVICE_JWT_AUDIENCE
+        value: church-django
+
+  # Django specialist API
+  - type: web
+    name: rcn-anambra-django-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    rootDir: backend-python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 120
+    healthCheckPath: /health
+    autoDeployTrigger: off
+    envVars:
+      - fromGroup: rcn-anambra-shared-auth
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_ALLOWED_HOSTS
+        value: ".onrender.com"
+      - key: DATABASE_URL
+        sync: false
+      - key: SERVICE_JWT_ISSUER
+        value: church-express
+      - key: SERVICE_JWT_AUDIENCE
+        value: church-django
+      - key: EXPOSE_API_DOCS
+        value: "false"
+      - key: ATTENDANCE_SOURCE
+        value: analytics.sources.DummyAttendanceSource

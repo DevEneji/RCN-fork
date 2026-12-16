@@ -32,6 +32,10 @@ const forgotPasswordSchema = Joi.object({
   email: Joi.string().email().lowercase().trim().required().label('Email'),
 });
 
+const resendVerificationSchema = Joi.object({
+  email: Joi.string().email().lowercase().trim().required().label('Email'),
+});
+
 const resetPasswordSchema = Joi.object({
   token: Joi.string().required().label('Reset token'),
   password: Joi.string()
@@ -65,6 +69,7 @@ module.exports = {
   loginSchema,
   refreshTokenSchema,
   forgotPasswordSchema,
+  resendVerificationSchema,
   resetPasswordSchema,
   changePasswordSchema,
 };

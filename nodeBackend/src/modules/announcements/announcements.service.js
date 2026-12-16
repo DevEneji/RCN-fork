@@ -2,6 +2,8 @@
 
 const { prisma } = require('../../config/database');
 const { NotFoundError } = require('../../errors/AppError');
+
+const PRIVILEGED_CONTENT_ROLES = ['ADMIN', 'SUPER_ADMIN', 'PASTOR'];
 const { getPagination, buildSearchFilter, buildOrderBy } = require('../../utils/query');
 
 function formatAnnouncement(a) {
@@ -41,9 +43,13 @@ async function listAnnouncements(query, userRole) {
   return { announcements: announcements.map(formatAnnouncement), total, page, limit };
 }
 
-async function getAnnouncementById(id) {
+async function getAnnouncementById(id, userRole) {
   const a = await prisma.announcement.findUnique({ where: { id } });
-  if (!a) throw new NotFoundError('Announcement');
+  const canViewUnpublished = PRIVILEGED_CONTENT_ROLES.includes(userRole);
+  const isExpired = a?.expiresAt && a.expiresAt < new Date();
+  if (!a || (!canViewUnpublished && (a.status !== 'PUBLISHED' || isExpired))) {
+    throw new NotFoundError('Announcement');
+  }
   return formatAnnouncement(a);
 }
 

@@ -54,8 +54,8 @@ async function updateProfile(requesterId, requesterRole, profileId, updates) {
   let profile;
   if (profileId) {
     profile = await prisma.profile.findUnique({ where: { id: profileId } });
-  }
-  if (!profile) {
+    if (!profile) throw new NotFoundError('Profile');
+  } else {
     profile = await prisma.profile.findUnique({ where: { userId: requesterId } });
   }
   if (!profile) throw new NotFoundError('Profile');

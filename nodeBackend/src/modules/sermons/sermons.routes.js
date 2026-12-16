@@ -24,8 +24,11 @@ router.patch('/:id', authenticate, requireRole('PASTOR'), validate({ body: v.upd
 // DELETE /api/v1/sermons/:id
 router.delete('/:id', authenticate, requireRole('ADMIN'), c.deleteSermon);
 
-// POST /api/v1/sermons/:id/transcription-jobs
+// Automatic speech-to-text is not implemented in the current project scope.
 router.post('/:id/transcription-jobs', authenticate, requireRole('ADMIN'), validate({ body: v.transcriptionJobSchema }), c.requestTranscription);
+
+// Import transcript text or captions supplied by an administrator.
+router.put('/:id/transcript', authenticate, requireRole('ADMIN'), validate({ body: v.transcriptImportSchema }), c.importTranscript);
 
 // GET  /api/v1/sermons/:id/transcript
 router.get('/:id/transcript', authenticate, c.getTranscript);

@@ -2,7 +2,6 @@
 
 const service = require('./contact.service');
 const { success, paginated } = require('../../utils/response');
-const { AppError } = require('../../errors/AppError');
 
 async function submitPrayerRequest(req, res, next) {
   try {
@@ -17,7 +16,7 @@ async function listPrayerRequests(req, res, next) {
   try {
     const { records, total, page, limit } = await service.listPrayerRequests({
       ...req.query,
-      includeConfidential: req.user ? 'true' : undefined,
+      includeConfidential: ['PASTOR', 'ADMIN', 'SUPER_ADMIN'].includes(req.user?.role) ? 'true' : undefined,
     });
     return paginated(res, { data: records, total, page, limit });
   } catch (err) {
@@ -97,7 +96,7 @@ async function submitDepartmentJoinRequest(req, res, next) {
     const record = await service.submitDepartmentJoinRequest(req.body, userId);
     return success(res, { data: record, message: 'Department join request submitted', status: 201 });
   } catch (err) {
-    if (err.code === 'DUPLICATE_REQUEST') {
+    if (err.code === 'DUPLICATE_REQUEST' || err.statusCode === 409) {
       return res.status(409).json({ success: false, message: err.message, code: err.code });
     }
     next(err);
@@ -106,7 +105,7 @@ async function submitDepartmentJoinRequest(req, res, next) {
 
 async function listDepartmentJoinRequests(req, res, next) {
   try {
-    const { records, total, page, limit } = await service.listDepartmentJoinRequests(req.query);
+    const { records, total, page, limit } = await service.listDepartmentJoinRequests(req.query, { role: req.user.role, profileId: req.user.profile?.id });
     return paginated(res, { data: records, total, page, limit });
   } catch (err) {
     next(err);
@@ -116,7 +115,7 @@ async function listDepartmentJoinRequests(req, res, next) {
 async function updateDepartmentJoinRequestStatus(req, res, next) {
   try {
     const { status } = req.body;
-    const record = await service.updateDepartmentJoinRequestStatus(req.params.id, status);
+    const record = await service.updateDepartmentJoinRequestStatus(req.params.id, status, { role: req.user.role, profileId: req.user.profile?.id });
     return success(res, { data: record, message: 'Join request updated' });
   } catch (err) {
     next(err);

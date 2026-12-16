@@ -1,0 +1,654 @@
+openapi: 3.0.3
+info:
+  title: Church Web App - Specialist Service (Django)
+  version: 0.1.0
+  description: Internal API called by the Express backend. All responses are wrapped
+    in {success, message, data}; the schemas below describe the contents of `data`.
+paths:
+  /health:
+    get:
+      operationId: health_retrieve
+      description: Unauthenticated liveness/readiness probe for Render. Exposes no
+        data.
+      tags:
+      - health
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - message
+                - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Request completed successfully
+                  data:
+                    $ref: '#/components/schemas/Health'
+          description: ''
+  /internal/v1/analytics/attendance:
+    post:
+      operationId: internal_v1_analytics_attendance_create
+      description: |-
+        POST -> create a job and return 202 with its ID (never hold the request open).
+
+        Honours an `Idempotency-Key` header: repeating the same key returns the original job.
+      tags:
+      - internal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceAnalyticsRequest'
+        required: true
+      security:
+      - ServiceJWT: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - message
+                - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Request completed successfully
+                  data:
+                    $ref: '#/components/schemas/AnalyticsResult'
+          description: ''
+  /internal/v1/analytics/attendance/{job_id}:
+    get:
+      operationId: internal_v1_analytics_attendance_retrieve
+      parameters:
+      - in: path
+        name: job_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - internal
+      security:
+      - ServiceJWT: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - message
+                - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Request completed successfully
+                  data:
+                    $ref: '#/components/schemas/AnalyticsResult'
+          description: ''
+  /internal/v1/reports:
+    post:
+      operationId: internal_v1_reports_create
+      description: |-
+        POST -> create a job and return 202 with its ID (never hold the request open).
+
+        Honours an `Idempotency-Key` header: repeating the same key returns the original job.
+      tags:
+      - internal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportRequest'
+        required: true
+      security:
+      - ServiceJWT: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - message
+                - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Request completed successfully
+                  data:
+                    $ref: '#/components/schemas/ReportJob'
+          description: ''
+  /internal/v1/reports/{job_id}:
+    get:
+      operationId: internal_v1_reports_retrieve
+      parameters:
+      - in: path
+        name: job_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - internal
+      security:
+      - ServiceJWT: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - message
+                - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Request completed successfully
+                  data:
+                    $ref: '#/components/schemas/ReportJob'
+          description: ''
+  /internal/v1/sermons/{sermon_id}/transcript:
+    get:
+      operationId: internal_v1_sermons_transcript_retrieve
+      description: Import (PUT, idempotent upsert) and retrieve (GET) a sermon transcript.
+      parameters:
+      - in: query
+        name: language
+        schema:
+          type: string
+        description: 'Default: en'
+      - in: path
+        name: sermon_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - internal
+      security:
+      - ServiceJWT: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - message
+                - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Request completed successfully
+                  data:
+                    $ref: '#/components/schemas/Transcript'
+          description: ''
+    put:
+      operationId: internal_v1_sermons_transcript_update
+      description: Import (PUT, idempotent upsert) and retrieve (GET) a sermon transcript.
+      parameters:
+      - in: path
+        name: sermon_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - internal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TranscriptImport'
+        required: true
+      security:
+      - ServiceJWT: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - message
+                - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Request completed successfully
+                  data:
+                    $ref: '#/components/schemas/Transcript'
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - message
+                - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Request completed successfully
+                  data:
+                    $ref: '#/components/schemas/Transcript'
+          description: ''
+  /internal/v1/sermons/transcripts/search:
+    get:
+      operationId: internal_v1_sermons_transcripts_search_retrieve
+      description: Full-text search across transcripts (PostgreSQL FTS; substring
+        match elsewhere).
+      parameters:
+      - in: query
+        name: language
+        schema:
+          type: string
+          maxLength: 16
+          minLength: 1
+      - in: query
+        name: limit
+        schema:
+          type: integer
+        description: Page size (default 20, max 100)
+      - in: query
+        name: offset
+        schema:
+          type: integer
+        description: Items to skip
+      - in: query
+        name: q
+        schema:
+          type: string
+          maxLength: 200
+          minLength: 2
+        required: true
+      tags:
+      - internal
+      security:
+      - ServiceJWT: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - message
+                - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Request completed successfully
+                  data:
+                    $ref: '#/components/schemas/TranscriptSearchPage'
+          description: ''
+components:
+  schemas:
+    AnalyticsResult:
+      type: object
+      description: Common response shape for any job. Subclasses only set Meta.model.
+      properties:
+        job_id:
+          type: string
+          format: uuid
+          readOnly: true
+        status:
+          enum:
+          - queued
+          - running
+          - completed
+          - failed
+          - cancelled
+          type: string
+          description: |-
+            * `queued` - Queued
+            * `running` - Running
+            * `completed` - Completed
+            * `failed` - Failed
+            * `cancelled` - Cancelled
+          x-spec-enum-id: 8e3668f23b93ea84
+          readOnly: true
+        parameters:
+          readOnly: true
+        result:
+          readOnly: true
+          nullable: true
+        error:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        started_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - created_at
+      - error
+      - finished_at
+      - job_id
+      - parameters
+      - result
+      - started_at
+      - status
+    AttendanceAnalyticsRequest:
+      type: object
+      description: PROPOSED request body for POST /internal/v1/analytics/attendance.
+      properties:
+        date_from:
+          type: string
+          format: date
+        date_to:
+          type: string
+          format: date
+        granularity:
+          enum:
+          - weekly
+          - monthly
+          type: string
+          description: |-
+            * `weekly` - weekly
+            * `monthly` - monthly
+          x-spec-enum-id: a4654523283ec9db
+          default: weekly
+        department_id:
+          type: string
+          maxLength: 64
+      required:
+      - date_from
+      - date_to
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+      - status
+    Pagination:
+      type: object
+      properties:
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+      required:
+      - limit
+      - offset
+      - total
+    ReportJob:
+      type: object
+      description: Common response shape for any job. Subclasses only set Meta.model.
+      properties:
+        job_id:
+          type: string
+          format: uuid
+          readOnly: true
+        status:
+          enum:
+          - queued
+          - running
+          - completed
+          - failed
+          - cancelled
+          type: string
+          description: |-
+            * `queued` - Queued
+            * `running` - Running
+            * `completed` - Completed
+            * `failed` - Failed
+            * `cancelled` - Cancelled
+          x-spec-enum-id: 8e3668f23b93ea84
+          readOnly: true
+        parameters:
+          readOnly: true
+        result:
+          readOnly: true
+          nullable: true
+        error:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        started_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - created_at
+      - error
+      - finished_at
+      - job_id
+      - parameters
+      - result
+      - started_at
+      - status
+    ReportRequest:
+      type: object
+      description: PROPOSED request body for POST /internal/v1/reports (confirm with
+        Gabriel).
+      properties:
+        report_type:
+          enum:
+          - monthly_attendance
+          - department_summary
+          type: string
+          description: |-
+            * `monthly_attendance` - monthly_attendance
+            * `department_summary` - department_summary
+          x-spec-enum-id: 5ed7b6b8ef978bff
+        output_format:
+          enum:
+          - pdf
+          - xlsx
+          type: string
+          description: |-
+            * `pdf` - pdf
+            * `xlsx` - xlsx
+          x-spec-enum-id: 157e63f8e8a0a55f
+        month:
+          type: string
+          description: YYYY-MM
+          pattern: ^\d{4}-(0[1-9]|1[0-2])$
+        department_id:
+          type: string
+          maxLength: 64
+      required:
+      - month
+      - output_format
+      - report_type
+    Transcript:
+      type: object
+      properties:
+        sermon_id:
+          type: string
+          readOnly: true
+        language:
+          type: string
+          readOnly: true
+          default: en
+        source:
+          enum:
+          - manual
+          - youtube_captions
+          - speech_to_text
+          type: string
+          description: |-
+            * `manual` - Manual
+            * `youtube_captions` - Youtube Captions
+            * `speech_to_text` - Speech To Text
+          x-spec-enum-id: 52cb74c4bd771037
+          readOnly: true
+        youtube_video_id:
+          type: string
+          readOnly: true
+        text:
+          type: string
+          readOnly: true
+        segments:
+          readOnly: true
+        word_count:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - language
+      - segments
+      - sermon_id
+      - source
+      - text
+      - updated_at
+      - word_count
+      - youtube_video_id
+    TranscriptImport:
+      type: object
+      description: Body for PUT /internal/v1/sermons/:sermon_id/transcript.
+      properties:
+        format:
+          enum:
+          - text
+          - srt
+          - vtt
+          type: string
+          description: |-
+            * `text` - text
+            * `srt` - srt
+            * `vtt` - vtt
+          x-spec-enum-id: 69c0f921fc6dbedf
+          default: text
+        content:
+          type: string
+          maxLength: 1000000
+        language:
+          type: string
+          default: en
+          pattern: ^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$
+        source:
+          enum:
+          - manual
+          - youtube_captions
+          type: string
+          description: |-
+            * `manual` - manual
+            * `youtube_captions` - youtube_captions
+          x-spec-enum-id: 48ef88d4ba8ec4b9
+          default: manual
+        youtube_video_id:
+          oneOf:
+          - type: string
+            pattern: ^[A-Za-z0-9_-]{11}$
+          - type: string
+            maxLength: 0
+      required:
+      - content
+    TranscriptSearchPage:
+      type: object
+      description: Documentation-only shape of the paginated search response.
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptSearchResult'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+      required:
+      - items
+      - pagination
+    TranscriptSearchResult:
+      type: object
+      properties:
+        sermon_id:
+          type: string
+          readOnly: true
+        language:
+          type: string
+          readOnly: true
+          default: en
+        word_count:
+          type: integer
+          readOnly: true
+        snippet:
+          type: string
+          readOnly: true
+      required:
+      - language
+      - sermon_id
+      - snippet
+      - word_count
+  securitySchemes:
+    ServiceJWT:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived HS256 token signed by Express (see common/auth.py).

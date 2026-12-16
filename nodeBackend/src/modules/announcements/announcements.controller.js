@@ -12,7 +12,7 @@ async function listAnnouncements(req, res, next) {
 
 async function getAnnouncement(req, res, next) {
   try {
-    const a = await service.getAnnouncementById(req.params.id);
+    const a = await service.getAnnouncementById(req.params.id, req.user?.role);
     return success(res, { data: a });
   } catch (err) { next(err); }
 }

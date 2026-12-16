@@ -1,33 +1,46 @@
 'use strict';
 
 /**
- * HTTP client for communicating with the Python/Django backend.
- * All requests include the shared internal API key.
- *
- * The Python service is expected to be running at PYTHON_SERVICE_URL.
- * This client is a thin adapter — all callers should handle ExternalServiceError.
+ * HTTP client for the internal Django specialist service.
+ * Each request receives a short-lived HS256 service JWT. This is deliberately
+ * separate from the access/refresh tokens used to authenticate church users.
  */
 
 const axios = require('axios');
+const jwt = require('jsonwebtoken');
 const env = require('../config/env');
 const logger = require('../config/logger');
 
+function createServiceToken() {
+  if (!env.SERVICE_JWT_SECRET) {
+    throw new Error('SERVICE_JWT_SECRET is required for Express-to-Django requests.');
+  }
+
+  return jwt.sign({}, env.SERVICE_JWT_SECRET, {
+    algorithm: 'HS256',
+    issuer: env.SERVICE_JWT_ISSUER,
+    audience: env.SERVICE_JWT_AUDIENCE,
+    expiresIn: '60s',
+  });
+}
+
 const pythonClient = axios.create({
   baseURL: env.PYTHON_SERVICE_URL,
-  timeout: 30000, // 30 seconds — transcription jobs can take time
+  timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
-    'X-Internal-Api-Key': env.PYTHON_SERVICE_API_KEY,
   },
 });
 
-// Request interceptor for logging
+// Sign every request so tokens are short-lived and are never reused after expiry.
 pythonClient.interceptors.request.use((config) => {
+  config.headers = config.headers || {};
+  config.headers.Authorization = `Bearer ${createServiceToken()}`;
+
   logger.debug({ method: config.method?.toUpperCase(), url: config.url }, 'Python service request');
   return config;
 });
 
-// Response interceptor for logging
 pythonClient.interceptors.response.use(
   (response) => {
     logger.debug(
@@ -50,3 +63,4 @@ pythonClient.interceptors.response.use(
 );
 
 module.exports = pythonClient;
+module.exports.createServiceToken = createServiceToken;

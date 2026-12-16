@@ -5,7 +5,12 @@
  * Validates all required environment variables at startup.
  */
 
-require('dotenv').config();
+// Do not load a developer's .env file during tests. Test setup supplies
+// isolated credentials, and external provider credentials must never leak
+// into automated test runs.
+if (process.env.NODE_ENV !== 'test') {
+  require('dotenv').config();
+}
 
 function requireEnv(name, defaultVal) {
   const val = process.env[name] ?? defaultVal;
@@ -20,7 +25,6 @@ const env = {
   NODE_ENV: process.env.NODE_ENV || 'development',
   PORT: parseInt(process.env.PORT || '5000', 10),
   APP_NAME: process.env.APP_NAME || 'ChurchBackend',
-  APP_URL: process.env.APP_URL || 'http://localhost:5000',
 
   // Database
   DATABASE_URL: requireEnv('DATABASE_URL', ''),
@@ -49,21 +53,13 @@ const env = {
   MAX_FILE_SIZE_MB: parseInt(process.env.MAX_FILE_SIZE_MB || '50', 10),
   UPLOAD_DIR: process.env.UPLOAD_DIR || 'uploads',
 
-  // Stripe
-  STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY || '',
-  STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET || '',
-  STRIPE_CURRENCY: process.env.STRIPE_CURRENCY || 'ngn',
-
   // Python service
-  PYTHON_SERVICE_URL: process.env.PYTHON_SERVICE_URL || 'http://localhost:8000',
+  PYTHON_SERVICE_URL: process.env.PYTHON_SERVICE_URL || 'http://localhost:8001',
+  SERVICE_JWT_SECRET: process.env.SERVICE_JWT_SECRET || '',
+  SERVICE_JWT_ISSUER: process.env.SERVICE_JWT_ISSUER || 'church-express',
+  SERVICE_JWT_AUDIENCE: process.env.SERVICE_JWT_AUDIENCE || 'church-django',
+  // Retained only for the legacy inbound Node middleware; never sent to Django.
   PYTHON_SERVICE_API_KEY: process.env.PYTHON_SERVICE_API_KEY || '',
-
-  // Email
-  SMTP_HOST: process.env.SMTP_HOST || '',
-  SMTP_PORT: parseInt(process.env.SMTP_PORT || '587', 10),
-  SMTP_USER: process.env.SMTP_USER || '',
-  SMTP_PASS: process.env.SMTP_PASS || '',
-  EMAIL_FROM: process.env.EMAIL_FROM || 'Church App <noreply@church.org>',
 
   // Logging
   LOG_LEVEL: process.env.LOG_LEVEL || 'info',

@@ -1,0 +1,16 @@
+# Local Postgres that mimics the Supabase setup: a dedicated `specialist` schema
+# used by a restricted `django_service` role.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: church
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./sql/001_specialist_schema.sql:/docker-entrypoint-initdb.d/001_specialist_schema.sql:ro
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:

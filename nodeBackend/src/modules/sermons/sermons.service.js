@@ -2,6 +2,8 @@
 
 const { prisma } = require('../../config/database');
 const { NotFoundError, ExternalServiceError } = require('../../errors/AppError');
+
+const PRIVILEGED_CONTENT_ROLES = ['ADMIN', 'SUPER_ADMIN', 'PASTOR'];
 const { getPagination, buildSearchFilter, buildOrderBy } = require('../../utils/query');
 const pythonClient = require('../../services/pythonClient');
 const logger = require('../../config/logger');
@@ -14,6 +16,7 @@ function formatSermon(sermon) {
     preachedAt: sermon.sermonDate,
     duration: sermon.duration || 3600,
     tags: Array.isArray(sermon.tags) ? sermon.tags : (sermon.series ? [sermon.series] : []),
+    hasTranscript: sermon.transcriptionStatus === 'COMPLETED' || Boolean(sermon.transcriptUrl),
   };
 }
 
@@ -41,9 +44,11 @@ async function listSermons(query, userRole) {
   return { sermons: sermons.map(formatSermon), total, page, limit };
 }
 
-async function getSermonById(id) {
+async function getSermonById(id, userRole) {
   const sermon = await prisma.sermon.findUnique({ where: { id } });
-  if (!sermon) throw new NotFoundError('Sermon');
+  if (!sermon || (!PRIVILEGED_CONTENT_ROLES.includes(userRole) && sermon.status !== 'PUBLISHED')) {
+    throw new NotFoundError('Sermon');
+  }
   return formatSermon(sermon);
 }
 
@@ -87,76 +92,88 @@ async function deleteSermon(id) {
 }
 
 /**
- * Request a transcription job from the Python service.
+ * Import admin-provided transcript text or captions into the Django service.
+ * The specialist service does not perform speech-to-text transcription.
  */
-async function requestTranscription(sermonId, options = {}) {
+async function importTranscript(sermonId, payload = {}) {
   const sermon = await prisma.sermon.findUnique({ where: { id: sermonId } });
   if (!sermon) throw new NotFoundError('Sermon');
 
-  if (!sermon.audioUrl && !sermon.videoUrl) {
-    throw new Error('Sermon has no audio or video URL to transcribe');
-  }
+  const requestBody = {
+    format: payload.format || 'text',
+    content: payload.content,
+    language: payload.language || 'en',
+    source: payload.source || 'manual',
+    ...(payload.youtubeVideoId ? { youtube_video_id: payload.youtubeVideoId } : {}),
+  };
 
-  let jobId;
+  let transcript;
   try {
-    const response = await pythonClient.post('/internal/v1/sermons/transcriptions', {
-      sermon_id: sermonId,
-      media_url: sermon.audioUrl || sermon.videoUrl,
-      priority: options.priority || 'NORMAL',
-      language: options.language || 'en',
-    });
-    jobId = response.data?.job_id;
+    const response = await pythonClient.put(
+      `/internal/v1/sermons/${encodeURIComponent(sermonId)}/transcript`,
+      requestBody,
+    );
+    transcript = response.data?.data;
+    if (!transcript) throw new Error('Django service returned an unexpected transcript response.');
   } catch (err) {
-    logger.error({ err, sermonId }, 'Failed to submit transcription job to Python service');
+    logger.error({ err, sermonId }, 'Failed to import sermon transcript into Python service');
+    if (err.response?.status === 400) {
+      const { ValidationError } = require('../../errors/AppError');
+      throw new ValidationError('Transcript content failed validation.', err.response.data?.error?.details || []);
+    }
     throw new ExternalServiceError(
-      'Transcription service is currently unavailable. Please try again later.',
-      'PythonTranscriptionService',
+      'Transcript service is currently unavailable. Please try again later.',
+      'PythonTranscriptService',
     );
   }
 
   const updated = await prisma.sermon.update({
     where: { id: sermonId },
-    data: { transcriptionJobId: jobId, transcriptionStatus: 'PROCESSING' },
+    data: { transcriptionStatus: 'COMPLETED' },
   });
 
-  logger.info({ sermonId, jobId }, 'Transcription job submitted');
-  return formatSermon(updated);
+  logger.info({ sermonId, wordCount: transcript.word_count }, 'Sermon transcript imported');
+  return { sermon: formatSermon(updated), transcript };
 }
 
-/**
- * Retrieve a completed transcript for a sermon.
- */
-async function getTranscript(sermonId) {
+/** Retrieve an imported transcript from the Django service. */
+async function getTranscript(sermonId, language = 'en', userRole) {
   const sermon = await prisma.sermon.findUnique({ where: { id: sermonId } });
-  if (!sermon) throw new NotFoundError('Sermon');
-
-  if (sermon.transcriptUrl) {
-    return { transcriptUrl: sermon.transcriptUrl, status: sermon.transcriptionStatus };
-  }
-
-  if (!sermon.transcriptionJobId) {
-    return { status: 'PENDING', message: 'No transcription job has been submitted for this sermon' };
+  if (!sermon || (!PRIVILEGED_CONTENT_ROLES.includes(userRole) && sermon.status !== 'PUBLISHED')) {
+    throw new NotFoundError('Sermon');
   }
 
   try {
-    const response = await pythonClient.get(`/internal/v1/sermons/${sermonId}/transcript`);
-    const transcriptUrl = response.data?.transcript_url;
+    const response = await pythonClient.get(
+      `/internal/v1/sermons/${encodeURIComponent(sermonId)}/transcript`,
+      { params: { language } },
+    );
+    const transcript = response.data?.data;
+    if (!transcript) {
+      throw new ExternalServiceError(
+        'Transcript service returned an unexpected response.',
+        'PythonTranscriptService',
+      );
+    }
 
-    if (transcriptUrl) {
+    if (sermon.transcriptionStatus !== 'COMPLETED') {
       await prisma.sermon.update({
         where: { id: sermonId },
-        data: { transcriptUrl, transcriptionStatus: 'COMPLETED' },
+        data: { transcriptionStatus: 'COMPLETED' },
       });
     }
 
-    return {
-      status: response.data?.status || sermon.transcriptionStatus,
-      transcriptUrl: transcriptUrl || null,
-      data: response.data,
-    };
+    return { status: 'COMPLETED', transcript };
   } catch (err) {
+    if (err.response?.status === 404) {
+      return { status: 'PENDING', transcript: null, message: 'No transcript has been imported for this sermon.' };
+    }
     logger.warn({ err, sermonId }, 'Could not fetch transcript from Python service');
-    return { status: sermon.transcriptionStatus, message: 'Transcript not yet available' };
+    if (err instanceof ExternalServiceError) throw err;
+    throw new ExternalServiceError(
+      'Transcript service is currently unavailable. Please try again later.',
+      'PythonTranscriptService',
+    );
   }
 }
 
@@ -183,7 +200,7 @@ module.exports = {
   createSermon,
   updateSermon,
   deleteSermon,
-  requestTranscription,
+  importTranscript,
   getTranscript,
   updateTranscriptionStatus,
 };

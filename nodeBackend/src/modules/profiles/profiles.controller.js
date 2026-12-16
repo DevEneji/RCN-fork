@@ -3,6 +3,8 @@
 const profilesService = require('./profiles.service');
 const { success } = require('../../utils/response');
 const { BadRequestError } = require('../../errors/AppError');
+const fs = require('fs/promises');
+const { hasSupportedImageSignature } = require('../../utils/image');
 
 async function getMyProfile(req, res, next) {
   try {
@@ -54,6 +56,11 @@ async function uploadAvatar(req, res, next) {
   try {
     if (!req.file) {
       throw new BadRequestError('No image file uploaded');
+    }
+    const fileBuffer = await fs.readFile(req.file.path);
+    if (!hasSupportedImageSignature(fileBuffer)) {
+      await fs.unlink(req.file.path).catch(() => {});
+      throw new BadRequestError('Uploaded file content is not a supported image');
     }
     const avatarUrl = `/uploads/${req.file.filename}`;
     const profile = await profilesService.updateAvatar(req.user.id, avatarUrl);

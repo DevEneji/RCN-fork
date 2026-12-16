@@ -26,7 +26,7 @@ async function updateUserRole(req, res, next) {
 
 async function updateUserStatus(req, res, next) {
   try {
-    const user = await service.updateUserStatus(req.params.id, req.body.isActive, req.user.id);
+    const user = await service.updateUserStatus(req.params.id, req.body.isActive, req.user.id, req.user.role);
     return success(res, { data: user, message: `User account ${req.body.isActive ? 'activated' : 'deactivated'}` });
   } catch (err) { next(err); }
 }

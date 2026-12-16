@@ -11,6 +11,7 @@ const {
   loginSchema,
   refreshTokenSchema,
   forgotPasswordSchema,
+  resendVerificationSchema,
   resetPasswordSchema,
   changePasswordSchema,
 } = require('./auth.validation');
@@ -42,6 +43,9 @@ router.get('/verify-email', controller.verifyEmail);
 
 // POST /api/v1/auth/forgot-password
 router.post('/forgot-password', authLimiter, validate({ body: forgotPasswordSchema }), controller.forgotPassword);
+
+// POST /api/v1/auth/resend-verification
+router.post('/resend-verification', authLimiter, validate({ body: resendVerificationSchema }), controller.resendVerification);
 
 // POST /api/v1/auth/reset-password
 router.post('/reset-password', authLimiter, validate({ body: resetPasswordSchema }), controller.resetPassword);

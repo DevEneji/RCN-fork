@@ -143,9 +143,8 @@ async function createMember(data) {
   const existing = await prisma.member.findUnique({ where: { profileId } });
   if (existing) throw new ConflictError('This profile already has a membership record');
 
-  // Generate unique member number
-  const count = await prisma.member.count();
-  const memberNumber = `RCN${String(count + 1).padStart(4, '0')}`;
+  // Random 48-bit suffix avoids count-based collisions and number reuse after deletions.
+  const memberNumber = `RCN${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
 
   const memberData = {
     profileId,
@@ -157,24 +156,20 @@ async function createMember(data) {
     notes: data.notes || null,
   };
 
-  const member = await prisma.member.create({
-    data: memberData,
-    include: MEMBER_INCLUDE,
-  });
-
-  if (data.departmentId) {
-    try {
-      await prisma.departmentMember.create({
-        data: {
-          departmentId: data.departmentId,
-          memberId: member.id,
-          role: 'MEMBER',
-        },
-      });
-    } catch {
-      // department assignment optional error ignored
+  const member = await prisma.$transaction(async (tx) => {
+    if (data.departmentId) {
+      const department = await tx.department.findUnique({ where: { id: data.departmentId }, select: { id: true, isActive: true } });
+      if (!department || !department.isActive) throw new NotFoundError('Active department');
     }
-  }
+
+    const createdMember = await tx.member.create({ data: memberData, include: MEMBER_INCLUDE });
+    if (data.departmentId) {
+      await tx.departmentMember.create({
+        data: { departmentId: data.departmentId, memberId: createdMember.id, role: 'MEMBER' },
+      });
+    }
+    return createdMember;
+  });
 
   return formatMember(await getMemberById(member.id));
 }

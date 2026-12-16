@@ -1,14 +1,18 @@
 'use strict';
 
 const { prisma } = require('../../config/database');
-const { NotFoundError, ConflictError } = require('../../errors/AppError');
+const { NotFoundError, ConflictError, AuthorizationError } = require('../../errors/AppError');
 const { getPagination, buildSearchFilter, buildOrderBy } = require('../../utils/query');
 
-async function listDepartments(query) {
+async function listDepartments(query, requester) {
   const { page, limit, skip } = getPagination(query);
   const orderBy = buildOrderBy(query.sort, ['name', 'createdAt']);
 
   const where = {};
+  if (requester?.role === 'DEPARTMENT_HEAD') {
+    if (!requester.profileId) throw new AuthorizationError('Department-head profile is not configured');
+    where.headId = requester.profileId;
+  }
   if (typeof query.isActive !== 'undefined') where.isActive = query.isActive;
   if (query.search) {
     Object.assign(where, buildSearchFilter(query.search, ['name', 'description']));
@@ -28,7 +32,7 @@ async function listDepartments(query) {
   return { departments, total, page, limit };
 }
 
-async function getDepartmentById(id) {
+async function getDepartmentById(id, requester) {
   const dept = await prisma.department.findUnique({
     where: { id },
     include: {
@@ -45,6 +49,7 @@ async function getDepartmentById(id) {
     },
   });
   if (!dept) throw new NotFoundError('Department');
+  if (requester?.role === 'DEPARTMENT_HEAD') assertDepartmentScope(dept, requester);
   return dept;
 }
 
@@ -71,9 +76,17 @@ async function deleteDepartment(id) {
   return { success: true };
 }
 
-async function assignMember(departmentId, memberId, role) {
+function assertDepartmentScope(dept, requester) {
+  if (!requester) return;
+  if (['PASTOR', 'ADMIN', 'SUPER_ADMIN'].includes(requester.role)) return;
+  if (requester.role === 'DEPARTMENT_HEAD' && dept.headId === requester.profileId) return;
+  throw new AuthorizationError('You can only manage your assigned department');
+}
+
+async function assignMember(departmentId, memberId, role, requester) {
   const dept = await prisma.department.findUnique({ where: { id: departmentId } });
   if (!dept) throw new NotFoundError('Department');
+  assertDepartmentScope(dept, requester);
 
   const member = await prisma.member.findUnique({ where: { id: memberId } });
   if (!member) throw new NotFoundError('Member');
@@ -93,7 +106,10 @@ async function assignMember(departmentId, memberId, role) {
   });
 }
 
-async function removeMember(departmentId, memberId) {
+async function removeMember(departmentId, memberId, requester) {
+  const dept = await prisma.department.findUnique({ where: { id: departmentId } });
+  if (!dept) throw new NotFoundError('Department');
+  assertDepartmentScope(dept, requester);
   const assignment = await prisma.departmentMember.findUnique({
     where: { departmentId_memberId: { departmentId, memberId } },
   });

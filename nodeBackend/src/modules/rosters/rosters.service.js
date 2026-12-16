@@ -1,7 +1,7 @@
 'use strict';
 
 const { prisma } = require('../../config/database');
-const { NotFoundError } = require('../../errors/AppError');
+const { NotFoundError, AuthorizationError } = require('../../errors/AppError');
 const { getPagination, buildOrderBy } = require('../../utils/query');
 
 const ROSTER_INCLUDE = {
@@ -9,12 +9,32 @@ const ROSTER_INCLUDE = {
   assignments: true,
 };
 
-async function listRosters(query) {
+function isElevatedRole(role) {
+  return ['PASTOR', 'ADMIN', 'SUPER_ADMIN'].includes(role);
+}
+
+async function assertRosterDepartmentAccess(departmentId, requester, tx = prisma) {
+  if (!requester || isElevatedRole(requester.role)) return;
+  if (requester.role !== 'DEPARTMENT_HEAD' || !requester.profileId || !departmentId) {
+    throw new AuthorizationError('A department head can manage only their assigned department');
+  }
+  const department = await tx.department.findUnique({ where: { id: departmentId }, select: { headId: true } });
+  if (!department) throw new NotFoundError('Department');
+  if (department.headId !== requester.profileId) {
+    throw new AuthorizationError('You can only manage rosters for your assigned department');
+  }
+}
+
+async function listRosters(query, requester) {
   const { page, limit, skip } = getPagination(query);
   const orderBy = buildOrderBy(query.sort, ['serviceDate', 'createdAt', 'title'], 'serviceDate', 'asc');
 
   const where = {};
   if (query.departmentId) where.departmentId = query.departmentId;
+  if (requester?.role === 'DEPARTMENT_HEAD') {
+    if (!requester.profileId) throw new AuthorizationError('Department-head profile is not configured');
+    where.department = { headId: requester.profileId };
+  }
   if (query.from || query.to) {
     where.serviceDate = {};
     if (query.from) where.serviceDate.gte = new Date(query.from);
@@ -29,16 +49,18 @@ async function listRosters(query) {
   return { rosters, total, page, limit };
 }
 
-async function getRosterById(id) {
+async function getRosterById(id, requester) {
   const roster = await prisma.serviceRoster.findUnique({
     where: { id },
     include: ROSTER_INCLUDE,
   });
   if (!roster) throw new NotFoundError('Service Roster');
+  await assertRosterDepartmentAccess(roster.departmentId, requester);
   return roster;
 }
 
-async function createRoster(data, createdById) {
+async function createRoster(data, createdById, requester) {
+  await assertRosterDepartmentAccess(data.departmentId, requester);
   const { assignments = [], ...rosterData } = data;
   return prisma.serviceRoster.create({
     data: {
@@ -50,9 +72,13 @@ async function createRoster(data, createdById) {
   });
 }
 
-async function updateRoster(id, data) {
+async function updateRoster(id, data, requester) {
   const roster = await prisma.serviceRoster.findUnique({ where: { id } });
   if (!roster) throw new NotFoundError('Service Roster');
+  await assertRosterDepartmentAccess(roster.departmentId, requester);
+  if (Object.prototype.hasOwnProperty.call(data, 'departmentId')) {
+    await assertRosterDepartmentAccess(data.departmentId, requester);
+  }
   const { assignments, ...rosterData } = data;
 
   return prisma.$transaction(async (tx) => {

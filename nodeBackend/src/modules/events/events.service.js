@@ -2,6 +2,8 @@
 
 const { prisma } = require('../../config/database');
 const { NotFoundError } = require('../../errors/AppError');
+
+const PRIVILEGED_CONTENT_ROLES = ['ADMIN', 'SUPER_ADMIN', 'PASTOR'];
 const { getPagination, buildSearchFilter, buildOrderBy } = require('../../utils/query');
 
 function formatEvent(event) {
@@ -39,9 +41,11 @@ async function listEvents(query, userRole) {
   return { events: events.map(formatEvent), total, page, limit };
 }
 
-async function getEventById(id) {
+async function getEventById(id, userRole) {
   const event = await prisma.event.findUnique({ where: { id } });
-  if (!event) throw new NotFoundError('Event');
+  if (!event || (!PRIVILEGED_CONTENT_ROLES.includes(userRole) && event.status !== 'PUBLISHED')) {
+    throw new NotFoundError('Event');
+  }
   return formatEvent(event);
 }
 

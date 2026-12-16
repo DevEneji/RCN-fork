@@ -12,7 +12,7 @@ const jwt = require('jsonwebtoken');
  */
 function makeToken(user) {
   return jwt.sign(
-    { sub: user.id, email: user.email, role: user.role },
+    { sub: user.id, email: user.email, role: user.role, tokenVersion: user.tokenVersion ?? 0 },
     process.env.JWT_SECRET,
     { expiresIn: '15m' },
   );
@@ -35,6 +35,7 @@ function mockUser(overrides = {}) {
     role: 'MEMBER',
     isActive: true,
     isEmailVerified: true,
+    tokenVersion: 0,
     profile: { id: 'profile-uuid-001', firstName: 'Test', lastName: 'User' },
     ...overrides,
   };

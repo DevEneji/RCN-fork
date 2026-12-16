@@ -1,7 +1,7 @@
 'use strict';
 
 const { prisma } = require('../../config/database');
-const { NotFoundError, BadRequestError } = require('../../errors/AppError');
+const { NotFoundError, BadRequestError, AuthorizationError } = require('../../errors/AppError');
 const { getPagination, buildOrderBy } = require('../../utils/query');
 
 const USER_SELECT = {
@@ -76,17 +76,23 @@ async function updateUserRole(userId, newRole, requesterId) {
   return updated;
 }
 
-async function updateUserStatus(userId, isActive, requesterId) {
+async function updateUserStatus(userId, isActive, requesterId, requesterRole) {
   if (userId === requesterId && !isActive) {
     throw new BadRequestError('You cannot deactivate your own account');
   }
 
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) throw new NotFoundError('User');
+  if (requesterRole !== 'SUPER_ADMIN') {
+    const hierarchy = ['MEMBER', 'WORKER', 'DEPARTMENT_HEAD', 'PASTOR', 'ADMIN', 'SUPER_ADMIN'];
+    if (hierarchy.indexOf(requesterRole) <= hierarchy.indexOf(user.role)) {
+      throw new AuthorizationError('You cannot change the status of an account with equal or higher privileges');
+    }
+  }
 
   const updated = await prisma.user.update({
     where: { id: userId },
-    data: { isActive },
+    data: { isActive, ...(isActive ? {} : { refreshTokenHash: null, tokenVersion: { increment: 1 } }) },
     select: USER_SELECT,
   });
 

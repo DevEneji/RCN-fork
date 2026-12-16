@@ -1,24 +1,7 @@
 'use strict';
 
 const service = require('./donations.service');
-const { success, created, paginated } = require('../../utils/response');
-
-async function initiateCheckout(req, res, next) {
-  try {
-    const profileId = req.user?.profile?.id || null;
-    const result = await service.initiateCheckout(req.body, profileId);
-    return created(res, { data: result, message: 'Checkout session created' });
-  } catch (err) { next(err); }
-}
-
-async function handleWebhook(req, res, next) {
-  try {
-    const signature = req.headers['stripe-signature'];
-    // req.body must be raw buffer (see routes)
-    const result = await service.handleWebhook(req.body, signature);
-    return res.status(200).json(result);
-  } catch (err) { next(err); }
-}
+const { success, paginated } = require('../../utils/response');
 
 async function listDonations(req, res, next) {
   try {
@@ -34,4 +17,4 @@ async function getDonation(req, res, next) {
   } catch (err) { next(err); }
 }
 
-module.exports = { initiateCheckout, handleWebhook, listDonations, getDonation };
+module.exports = { listDonations, getDonation };

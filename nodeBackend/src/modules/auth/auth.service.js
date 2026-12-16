@@ -8,6 +8,10 @@ const env = require('../../config/env');
 const { AuthenticationError, ConflictError, BadRequestError, NotFoundError } = require('../../errors/AppError');
 const logger = require('../../config/logger');
 
+function hashOpaqueToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
 /**
  * Generate a JWT access token.
  */
@@ -17,6 +21,7 @@ function generateAccessToken(user) {
       sub: user.id,
       email: user.email,
       role: user.role,
+      tokenVersion: user.tokenVersion ?? 0,
     },
     env.JWT_SECRET,
     { expiresIn: env.JWT_EXPIRES_IN },
@@ -44,13 +49,11 @@ async function register({ email, password, firstName, lastName, phone }) {
   }
 
   const passwordHash = await bcrypt.hash(password, env.BCRYPT_SALT_ROUNDS);
-  const emailVerifyToken = crypto.randomBytes(32).toString('hex');
 
   const user = await prisma.user.create({
     data: {
       email,
       passwordHash,
-      emailVerifyToken,
       profile: {
         create: { firstName, lastName, phone },
       },
@@ -66,14 +69,9 @@ async function register({ email, password, firstName, lastName, phone }) {
 
   logger.info({ userId: user.id }, 'User registered');
 
-  // In production, send verification email here using SMTP.
-  // For now, return the token in dev mode for convenience.
-  const verifyUrl = `${env.APP_URL}/api/v1/auth/verify-email?token=${emailVerifyToken}`;
-
   return {
     user,
-    message: 'Registration successful. Please verify your email.',
-    ...(env.isDevelopment && { verifyUrl }),
+    message: 'Registration successful. Email verification delivery is currently unavailable. You can log in.',
   };
 }
 
@@ -89,6 +87,7 @@ async function login({ email, password }) {
       role: true,
       passwordHash: true,
       isActive: true,
+      tokenVersion: true,
       profile: { select: { id: true, firstName: true, lastName: true } },
     },
   });
@@ -148,6 +147,7 @@ async function refreshTokens(refreshToken) {
       email: true,
       role: true,
       isActive: true,
+      tokenVersion: true,
       refreshTokenHash: true,
       profile: { select: { id: true, firstName: true, lastName: true } },
     },
@@ -166,10 +166,15 @@ async function refreshTokens(refreshToken) {
   const newRefreshToken = generateRefreshToken(user);
   const newRefreshHash = await bcrypt.hash(newRefreshToken, 10);
 
-  await prisma.user.update({
-    where: { id: user.id },
+  // Compare-and-swap prevents two concurrent refresh requests from both rotating
+  // the same stored token successfully.
+  const rotation = await prisma.user.updateMany({
+    where: { id: user.id, isActive: true, refreshTokenHash: user.refreshTokenHash },
     data: { refreshTokenHash: newRefreshHash },
   });
+  if (rotation.count !== 1) {
+    throw new AuthenticationError('Refresh token has already been used');
+  }
 
   return { accessToken: newAccessToken, refreshToken: newRefreshToken };
 }
@@ -180,7 +185,7 @@ async function refreshTokens(refreshToken) {
 async function logout(userId) {
   await prisma.user.update({
     where: { id: userId },
-    data: { refreshTokenHash: null },
+    data: { refreshTokenHash: null, tokenVersion: { increment: 1 } },
   });
   logger.info({ userId }, 'User logged out');
 }
@@ -189,48 +194,44 @@ async function logout(userId) {
  * Verify email address via token.
  */
 async function verifyEmail(token) {
+  if (!token || typeof token !== 'string') {
+    throw new BadRequestError('Invalid or expired verification token');
+  }
+  const tokenHash = hashOpaqueToken(token);
+  const now = new Date();
   const user = await prisma.user.findUnique({
-    where: { emailVerifyToken: token },
+    where: { emailVerifyToken: tokenHash },
+    select: { id: true, isEmailVerified: true, emailVerifyTokenExpiry: true },
   });
 
-  if (!user) {
+  if (!user || user.isEmailVerified || !user.emailVerifyTokenExpiry || user.emailVerifyTokenExpiry <= now) {
     throw new BadRequestError('Invalid or expired verification token');
   }
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { isEmailVerified: true, emailVerifyToken: null },
+  const consumed = await prisma.user.updateMany({
+    where: { id: user.id, emailVerifyToken: tokenHash, emailVerifyTokenExpiry: { gt: now }, isEmailVerified: false },
+    data: { isEmailVerified: true, emailVerifyToken: null, emailVerifyTokenExpiry: null },
   });
+  if (consumed.count !== 1) {
+    throw new BadRequestError('Invalid or expired verification token');
+  }
 
   logger.info({ userId: user.id }, 'Email verified');
+}
+
+/** Send another verification link without revealing whether an account exists. */
+async function resendVerification() {
+  return {
+    message: 'Email delivery is currently unavailable. Please contact the church administrator for assistance.',
+  };
 }
 
 /**
  * Initiate a password reset — generate a token and "send" an email.
  */
-async function forgotPassword(email) {
-  const user = await prisma.user.findUnique({ where: { email } });
-
-  // Always succeed — don't reveal whether the email exists.
-  if (!user) {
-    return { message: 'If an account exists with that email, a reset link has been sent.' };
-  }
-
-  const resetToken = crypto.randomBytes(32).toString('hex');
-  const resetTokenExpiry = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
-
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { resetToken, resetTokenExpiry },
-  });
-
-  const resetUrl = `${env.APP_URL}/reset-password?token=${resetToken}`;
-  // In production: send resetUrl via email here.
-  logger.info({ userId: user.id, resetUrl: env.isDevelopment ? resetUrl : '[hidden]' }, 'Password reset requested');
-
+async function forgotPassword() {
   return {
-    message: 'If an account exists with that email, a reset link has been sent.',
-    ...(env.isDevelopment && { resetUrl }),
+    message: 'Password recovery by email is currently unavailable. Please contact the church administrator for assistance.',
   };
 }
 
@@ -239,7 +240,7 @@ async function forgotPassword(email) {
  */
 async function resetPassword(token, password) {
   const user = await prisma.user.findUnique({
-    where: { resetToken: token },
+    where: { resetToken: hashOpaqueToken(token) },
     select: { id: true, resetTokenExpiry: true },
   });
 
@@ -249,15 +250,19 @@ async function resetPassword(token, password) {
 
   const passwordHash = await bcrypt.hash(password, env.BCRYPT_SALT_ROUNDS);
 
-  await prisma.user.update({
-    where: { id: user.id },
+  const consumed = await prisma.user.updateMany({
+    where: { id: user.id, resetToken: hashOpaqueToken(token), resetTokenExpiry: { gt: new Date() } },
     data: {
       passwordHash,
       resetToken: null,
       resetTokenExpiry: null,
-      refreshTokenHash: null, // Invalidate all sessions
+      refreshTokenHash: null, // Invalidate all refresh sessions
+      tokenVersion: { increment: 1 }, // Revoke already-issued access tokens
     },
   });
+  if (consumed.count !== 1) {
+    throw new BadRequestError('Invalid or expired password reset token');
+  }
 
   logger.info({ userId: user.id }, 'Password reset');
 }
@@ -280,7 +285,7 @@ async function changePassword(userId, currentPassword, newPassword) {
 
   await prisma.user.update({
     where: { id: userId },
-    data: { passwordHash, refreshTokenHash: null },
+    data: { passwordHash, refreshTokenHash: null, resetToken: null, resetTokenExpiry: null, tokenVersion: { increment: 1 } },
   });
 
   logger.info({ userId }, 'Password changed');
@@ -292,6 +297,7 @@ module.exports = {
   refreshTokens,
   logout,
   verifyEmail,
+  resendVerification,
   forgotPassword,
   resetPassword,
   changePassword,

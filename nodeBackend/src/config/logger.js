@@ -17,7 +17,17 @@ const logger = pino({
         }
       : undefined,
   redact: {
-    paths: ['req.headers.authorization', 'password', 'passwordHash', 'token', 'refreshToken'],
+    paths: [
+      'req.headers.authorization',
+      'req.query.token',
+      'req.body.password',
+      'password',
+      'passwordHash',
+      'token',
+      'refreshToken',
+      'resetToken',
+      'emailVerifyToken',
+    ],
     censor: '[REDACTED]',
   },
 });

@@ -3,13 +3,15 @@
 // Run `npm run db:migrate` to apply migrations to the database.
 
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
 }
 
 datasource db {
   provider  = "postgresql"
   url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
+  schemas   = ["node_backend"]
 }
 
 // ─────────────────────────────────────────────
@@ -23,6 +25,7 @@ enum Role {
   DEPARTMENT_HEAD
   WORKER
   MEMBER
+  @@schema("node_backend")
 }
 
 enum MemberStatus {
@@ -30,6 +33,7 @@ enum MemberStatus {
   INACTIVE
   VISITOR
   TRANSFERRED
+  @@schema("node_backend")
 }
 
 enum EventStatus {
@@ -37,6 +41,7 @@ enum EventStatus {
   PUBLISHED
   CANCELLED
   ARCHIVED
+  @@schema("node_backend")
 }
 
 enum AttendanceType {
@@ -44,6 +49,7 @@ enum AttendanceType {
   MIDWEEK
   SPECIAL_EVENT
   DEPARTMENT
+  @@schema("node_backend")
 }
 
 enum DonationStatus {
@@ -51,12 +57,14 @@ enum DonationStatus {
   COMPLETED
   FAILED
   REFUNDED
+  @@schema("node_backend")
 }
 
 enum SermonStatus {
   DRAFT
   PUBLISHED
   ARCHIVED
+  @@schema("node_backend")
 }
 
 enum TranscriptionStatus {
@@ -64,6 +72,7 @@ enum TranscriptionStatus {
   PROCESSING
   COMPLETED
   FAILED
+  @@schema("node_backend")
 }
 
 enum FirstTimerStatus {
@@ -72,12 +81,14 @@ enum FirstTimerStatus {
   FOLLOWING_UP
   CONVERTED
   CLOSED
+  @@schema("node_backend")
 }
 
 enum AnnouncementStatus {
   DRAFT
   PUBLISHED
   ARCHIVED
+  @@schema("node_backend")
 }
 
 // ─────────────────────────────────────────────
@@ -91,7 +102,9 @@ model User {
   role              Role      @default(MEMBER)
   isActive          Boolean   @default(true)
   isEmailVerified   Boolean   @default(false)
+  tokenVersion      Int       @default(0)
   emailVerifyToken  String?   @unique
+  emailVerifyTokenExpiry DateTime?
   resetToken        String?   @unique
   resetTokenExpiry  DateTime?
   refreshTokenHash  String?
@@ -103,6 +116,7 @@ model User {
   auditLogs AuditLog[]
 
   @@map("users")
+  @@schema("node_backend")
 }
 
 // ─────────────────────────────────────────────
@@ -127,6 +141,7 @@ model Profile {
   member Member?
 
   @@map("profiles")
+  @@schema("node_backend")
 }
 
 // ─────────────────────────────────────────────
@@ -151,6 +166,7 @@ model Member {
   attendanceRecords     AttendanceRecord[]
 
   @@map("members")
+  @@schema("node_backend")
 }
 
 // ─────────────────────────────────────────────
@@ -170,6 +186,7 @@ model Department {
   serviceRosters ServiceRoster[]
 
   @@map("departments")
+  @@schema("node_backend")
 }
 
 model DepartmentMember {
@@ -184,6 +201,7 @@ model DepartmentMember {
 
   @@unique([departmentId, memberId])
   @@map("department_members")
+  @@schema("node_backend")
 }
 
 // ─────────────────────────────────────────────
@@ -207,6 +225,7 @@ model Event {
 
   @@index([status, startDate])
   @@map("events")
+  @@schema("node_backend")
 }
 
 // ─────────────────────────────────────────────
@@ -227,6 +246,7 @@ model Announcement {
 
   @@index([status, publishedAt])
   @@map("announcements")
+  @@schema("node_backend")
 }
 
 // ─────────────────────────────────────────────
@@ -248,6 +268,7 @@ model AttendanceRecord {
 
   @@index([serviceDate, attendanceType])
   @@map("attendance_records")
+  @@schema("node_backend")
 }
 
 // ─────────────────────────────────────────────
@@ -271,6 +292,7 @@ model FirstTimer {
 
   @@index([status, serviceDate])
   @@map("first_timers")
+  @@schema("node_backend")
 }
 
 // ─────────────────────────────────────────────
@@ -292,6 +314,7 @@ model ServiceRoster {
 
   @@index([serviceDate])
   @@map("service_rosters")
+  @@schema("node_backend")
 }
 
 model RosterAssignment {
@@ -305,6 +328,7 @@ model RosterAssignment {
 
   @@unique([rosterId, profileId])
   @@map("roster_assignments")
+  @@schema("node_backend")
 }
 
 // ─────────────────────────────────────────────
@@ -331,6 +355,7 @@ model Sermon {
 
   @@index([status, sermonDate])
   @@map("sermons")
+  @@schema("node_backend")
 }
 
 // ─────────────────────────────────────────────
@@ -354,13 +379,14 @@ model Donation {
 
   @@index([status, createdAt])
   @@map("donations")
+  @@schema("node_backend")
 }
 
 model PaymentTransaction {
   id                String   @id @default(uuid())
   donationId        String   @unique
   providerReference String   @unique // Stripe payment intent / session ID
-  providerEventId   String?  // Webhook event ID for idempotency
+  providerEventId   String?  @unique // Stripe event ID; unique for database-enforced idempotency
   amount            Decimal  @db.Decimal(12, 2)
   currency          String
   status            String
@@ -372,6 +398,7 @@ model PaymentTransaction {
 
   @@index([providerReference])
   @@map("payment_transactions")
+  @@schema("node_backend")
 }
 
 // ─────────────────────────────────────────────
@@ -394,6 +421,7 @@ model AuditLog {
   @@index([userId, createdAt])
   @@index([resource, resourceId])
   @@map("audit_logs")
+  @@schema("node_backend")
 }
 
 // ─────────────────────────────────────────────
@@ -405,6 +433,7 @@ enum PrayerRequestStatus {
   INTERCESSION
   ANSWERED
   CLOSED
+  @@schema("node_backend")
 }
 
 model PrayerRequest {
@@ -421,6 +450,7 @@ model PrayerRequest {
 
   @@index([status, createdAt])
   @@map("prayer_requests")
+  @@schema("node_backend")
 }
 
 // ─────────────────────────────────────────────
@@ -440,6 +470,7 @@ model Testimony {
 
   @@index([isApproved, createdAt])
   @@map("testimonies")
+  @@schema("node_backend")
 }
 
 // ─────────────────────────────────────────────
@@ -457,6 +488,7 @@ model ContactMessage {
 
   @@index([isRead, createdAt])
   @@map("contact_messages")
+  @@schema("node_backend")
 }
 
 // ─────────────────────────────────────────────
@@ -467,6 +499,7 @@ enum DepartmentJoinStatus {
   PENDING
   APPROVED
   REJECTED
+  @@schema("node_backend")
 }
 
 model DepartmentJoinRequest {
@@ -485,4 +518,5 @@ model DepartmentJoinRequest {
   @@unique([email, departmentId])
   @@index([status, createdAt])
   @@map("department_join_requests")
+  @@schema("node_backend")
 }

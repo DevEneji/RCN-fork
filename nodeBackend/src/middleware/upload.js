@@ -6,7 +6,7 @@ const fs = require('fs');
 const env = require('../config/env');
 const { BadRequestError } = require('../errors/AppError');
 
-const uploadDir = path.resolve(__dirname, '../../..', env.UPLOAD_DIR);
+const uploadDir = path.resolve(__dirname, '../..', env.UPLOAD_DIR);
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
@@ -27,7 +27,7 @@ const fileFilter = (_req, file, cb) => {
   if (allowedMime.includes(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new BadRequestError('Only image files (JPEG, PNG, WebP, GIF) are allowed'), false);
+    cb(new BadRequestError('Only JPEG, PNG, WebP, or GIF images are allowed'), false);
   }
 };
 
@@ -35,7 +35,7 @@ const upload = multer({
   storage,
   fileFilter,
   limits: {
-    fileSize: env.MAX_FILE_SIZE_MB * 1024 * 1024,
+    fileSize: Math.min(env.MAX_FILE_SIZE_MB, 5) * 1024 * 1024,
   },
 });
 

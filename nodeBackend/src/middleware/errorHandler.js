@@ -9,11 +9,12 @@ const env = require('../config/env');
  * Must be registered LAST in Express middleware chain.
  */
 function errorHandler(err, req, res, _next) {
-  // Log the error
+  // Never log query strings: verification and password-reset tokens arrive in query params.
+  const safeUrl = (req.originalUrl || req.url || '').split('?')[0];
   if (err.isOperational) {
-    logger.warn({ err, method: req.method, url: req.originalUrl }, err.message);
+    logger.warn({ err, method: req.method, url: safeUrl }, err.message);
   } else {
-    logger.error({ err, method: req.method, url: req.originalUrl }, 'Unhandled error');
+    logger.error({ err, method: req.method, url: safeUrl }, 'Unhandled error');
   }
 
   // Prisma errors

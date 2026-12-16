@@ -21,16 +21,18 @@ info:
     Paginated responses include a `pagination` object.
 
     ## Internal Endpoints
-    Endpoints under `/internal/v1/` are reserved for the Python/Django service
-    and require the `X-Internal-Api-Key` header.
+    Endpoints under `/internal/v1/` are handled by the Python/Django specialist
+    service. Express authenticates requests to this service using a short-lived
+    HS256 service JWT in the Authorization header:
+    `Authorization: Bearer <service_token>`.
+    The service token is generated server-side and must not be obtained or
+    supplied by frontend clients. It is separate from the user access token.
   version: 1.0.0
   contact:
     name: Church Backend Team
-
 servers:
   - url: http://localhost:5000/api/v1
     description: Development server
-
 tags:
   - name: Auth
     description: Authentication and session management
@@ -53,15 +55,17 @@ tags:
   - name: Sermons
     description: Sermon metadata and transcription
   - name: Donations
-    description: Donations and payment processing
-
+    description: Donation record management
+  - name: Contact
+    description: Prayer requests, testimonies, contact messages, and department applications
+  - name: Users
+    description: Administrative user management and access control
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
-
   schemas:
     SuccessResponse:
       type: object
@@ -73,7 +77,6 @@ components:
           type: string
         data:
           type: object
-
     ErrorResponse:
       type: object
       properties:
@@ -93,7 +96,6 @@ components:
                 type: string
               message:
                 type: string
-
     Pagination:
       type: object
       properties:
@@ -105,7 +107,6 @@ components:
           type: integer
         totalPages:
           type: integer
-
     User:
       type: object
       properties:
@@ -117,12 +118,17 @@ components:
           format: email
         role:
           type: string
-          enum: [SUPER_ADMIN, ADMIN, PASTOR, DEPARTMENT_HEAD, WORKER, MEMBER]
+          enum:
+            - SUPER_ADMIN
+            - ADMIN
+            - PASTOR
+            - DEPARTMENT_HEAD
+            - WORKER
+            - MEMBER
         isActive:
           type: boolean
         isEmailVerified:
           type: boolean
-
     Profile:
       type: object
       properties:
@@ -142,7 +148,16 @@ components:
           type: string
         avatarUrl:
           type: string
-
+        address:
+          type: string
+          nullable: true
+        dateOfBirth:
+          type: string
+          format: date
+          nullable: true
+        bio:
+          type: string
+          nullable: true
     Member:
       type: object
       properties:
@@ -154,13 +169,16 @@ components:
           example: RCN0001
         status:
           type: string
-          enum: [ACTIVE, INACTIVE, VISITOR, TRANSFERRED]
+          enum:
+            - ACTIVE
+            - INACTIVE
+            - VISITOR
+            - TRANSFERRED
         joinedDate:
           type: string
           format: date-time
         profile:
           $ref: '#/components/schemas/Profile'
-
     Department:
       type: object
       properties:
@@ -173,7 +191,6 @@ components:
           type: string
         isActive:
           type: boolean
-
     Event:
       type: object
       properties:
@@ -191,8 +208,11 @@ components:
           type: string
         status:
           type: string
-          enum: [DRAFT, PUBLISHED, CANCELLED, ARCHIVED]
-
+          enum:
+            - DRAFT
+            - PUBLISHED
+            - CANCELLED
+            - ARCHIVED
     Sermon:
       type: object
       properties:
@@ -205,18 +225,24 @@ components:
           type: string
         sermonDate:
           type: string
-          format: date
+          format: date-time
         series:
           type: string
         audioUrl:
           type: string
         status:
           type: string
-          enum: [DRAFT, PUBLISHED, ARCHIVED]
+          enum:
+            - DRAFT
+            - PUBLISHED
+            - ARCHIVED
         transcriptionStatus:
           type: string
-          enum: [PENDING, PROCESSING, COMPLETED, FAILED]
-
+          enum:
+            - PENDING
+            - PROCESSING
+            - COMPLETED
+            - FAILED
     Donation:
       type: object
       properties:
@@ -231,28 +257,63 @@ components:
           type: string
         status:
           type: string
-          enum: [PENDING, COMPLETED, FAILED, REFUNDED]
-
+          enum:
+            - PENDING
+            - COMPLETED
+            - FAILED
+            - REFUNDED
+    Transcript:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        sermonId:
+          type: string
+          format: uuid
+        language:
+          type: string
+          example: en
+        source:
+          type: string
+          enum:
+            - manual
+            - youtube_captions
+        content:
+          type: string
+        wordCount:
+          type: integer
+    PaginationResponse:
+      type: object
+      properties:
+        pagination:
+          $ref: '#/components/schemas/Pagination'
 paths:
   /health:
     get:
       summary: Health check
-      tags: [Auth]
+      tags:
+        - Auth
       responses:
         '200':
           description: Server is running
-
+      operationId: getHealth
   /auth/register:
     post:
       summary: Register a new user
-      tags: [Auth]
+      tags:
+        - Auth
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [email, password, firstName, lastName]
+              required:
+                - email
+                - password
+                - firstName
+                - lastName
               properties:
                 email:
                   type: string
@@ -271,18 +332,21 @@ paths:
           description: Registration successful
         '409':
           description: Email already exists
-
+      operationId: postAuthRegister
   /auth/login:
     post:
       summary: Log in and receive tokens
-      tags: [Auth]
+      tags:
+        - Auth
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [email, password]
+              required:
+                - email
+                - password
               properties:
                 email:
                   type: string
@@ -293,74 +357,123 @@ paths:
           description: Login successful — returns accessToken and refreshToken
         '401':
           description: Invalid credentials
-
+      operationId: postAuthLogin
   /auth/refresh:
     post:
       summary: Refresh access token
-      tags: [Auth]
+      tags:
+        - Auth
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [refreshToken]
+              required:
+                - refreshToken
               properties:
                 refreshToken:
                   type: string
       responses:
         '200':
           description: New tokens issued
-
+      operationId: postAuthRefresh
   /auth/logout:
     post:
       summary: Log out (invalidates refresh token)
-      tags: [Auth]
+      tags:
+        - Auth
       security:
         - bearerAuth: []
       responses:
         '200':
           description: Logged out
-
+      operationId: postAuthLogout
   /auth/me:
     get:
       summary: Get authenticated user details
-      tags: [Auth]
+      tags:
+        - Auth
       security:
         - bearerAuth: []
       responses:
         '200':
           description: Current user
-
+      operationId: getAuthMe
+  /auth/verify-email:
+    get:
+      summary: Verify an email address using an existing token
+      description: Verifies an email address using a valid previously issued token. Registration does not automatically issue or email verification tokens.
+      tags:
+        - Auth
+      parameters:
+        - in: query
+          name: token
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Email verified successfully
+        '400':
+          description: Invalid or expired verification token
+      operationId: getAuthVerifyEmail
   /auth/forgot-password:
     post:
-      summary: Request a password reset link
-      tags: [Auth]
+      summary: Request password recovery
+      tags:
+        - Auth
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [email]
+              required:
+                - email
               properties:
                 email:
                   type: string
       responses:
         '200':
-          description: Reset email sent (if account exists)
-
-  /auth/reset-password:
+          description: Email-based password recovery is currently unavailable. No reset email is sent.
+      operationId: postAuthForgotPassword
+  /auth/resend-verification:
     post:
-      summary: Reset password using token
-      tags: [Auth]
+      summary: Request email verification assistance
+      description: Automated email delivery is currently unavailable. This endpoint does not generate or send a verification link.
+      tags:
+        - Auth
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [token, password]
+              required:
+                - email
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: Email delivery is unavailable. The response explains that the user should contact the church administrator.
+      operationId: postAuthResendVerification
+  /auth/reset-password:
+    post:
+      summary: Reset password using token
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - token
+                - password
               properties:
                 token:
                   type: string
@@ -369,19 +482,57 @@ paths:
       responses:
         '200':
           description: Password reset successful
-
+      operationId: postAuthResetPassword
+  /auth/change-password:
+    post:
+      summary: Change the authenticated user's password
+      description: The user must provide their current password and a new password.
+      tags:
+        - Auth
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - currentPassword
+                - newPassword
+              properties:
+                currentPassword:
+                  type: string
+                  format: password
+                newPassword:
+                  type: string
+                  format: password
+                  minLength: 8
+                  maxLength: 128
+                  description: Must contain uppercase, lowercase, and numeric characters.
+      responses:
+        '200':
+          description: Password changed successfully
+        '400':
+          description: Current password is incorrect or new password is invalid
+        '401':
+          description: Authentication required
+      operationId: postAuthChangePassword
   /profiles/me:
     get:
       summary: Get my profile
-      tags: [Profiles]
+      tags:
+        - Profiles
       security:
         - bearerAuth: []
       responses:
         '200':
           description: My profile
+      operationId: getProfilesMe
     patch:
       summary: Update my profile
-      tags: [Profiles]
+      tags:
+        - Profiles
       security:
         - bearerAuth: []
       requestBody:
@@ -393,11 +544,111 @@ paths:
       responses:
         '200':
           description: Profile updated
-
+      operationId: patchProfilesMe
+  /profiles/me/avatar:
+    post:
+      summary: Upload or update the authenticated user's avatar
+      tags:
+        - Profiles
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - avatar
+              properties:
+                avatar:
+                  type: string
+                  format: binary
+                  description: JPEG, PNG, WebP, or GIF image.
+      responses:
+        '200':
+          description: Avatar uploaded successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      avatarUrl:
+                        type: string
+                      profile:
+                        $ref: '#/components/schemas/Profile'
+        '400':
+          description: No image supplied or unsupported image type
+        '401':
+          description: Authentication required
+      operationId: postProfilesMeAvatar
+  /profiles/{id}:
+    get:
+      summary: Get a user's profile (admin+)
+      description: The path parameter is the profile ID, not the user ID.
+      tags:
+        - Profiles
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Profile retrieved successfully
+        '401':
+          description: Authentication required
+        '403':
+          description: Administrator role required
+        '404':
+          description: Profile not found
+      operationId: getProfilesId
+    patch:
+      summary: Update a user's profile (admin+)
+      description: The path parameter is the profile ID, not the user ID.
+      tags:
+        - Profiles
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Profile'
+      responses:
+        '200':
+          description: Profile updated successfully
+        '400':
+          description: Invalid profile data
+        '403':
+          description: Administrator role required
+        '404':
+          description: Profile not found
+      operationId: patchProfilesId
   /members:
     get:
       summary: List members (worker+)
-      tags: [Members]
+      tags:
+        - Members
       security:
         - bearerAuth: []
       parameters:
@@ -413,7 +664,11 @@ paths:
           name: status
           schema:
             type: string
-            enum: [ACTIVE, INACTIVE, VISITOR, TRANSFERRED]
+            enum:
+              - ACTIVE
+              - INACTIVE
+              - VISITOR
+              - TRANSFERRED
         - in: query
           name: search
           schema:
@@ -421,19 +676,22 @@ paths:
       responses:
         '200':
           description: Paginated member list
+      operationId: getMembers
     post:
       summary: Create a member record (admin+)
-      tags: [Members]
+      tags:
+        - Members
       security:
         - bearerAuth: []
       responses:
         '201':
           description: Member created
-
+      operationId: postMembers
   /members/{id}:
     get:
       summary: Get a member by ID
-      tags: [Members]
+      tags:
+        - Members
       security:
         - bearerAuth: []
       parameters:
@@ -445,37 +703,181 @@ paths:
       responses:
         '200':
           description: Member record
+      operationId: getMembersId
     patch:
       summary: Update a member (admin+)
-      tags: [Members]
+      tags:
+        - Members
       security:
         - bearerAuth: []
       responses:
         '200':
           description: Member updated
-
+      operationId: patchMembersId
+    delete:
+      summary: Delete a member
+      tags:
+        - Members
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Member deleted successfully
+        '401':
+          description: Authentication required
+        '403':
+          description: Administrator role required
+        '404':
+          description: Member not found
+      operationId: deleteMembersId
   /departments:
     get:
       summary: List departments
-      tags: [Departments]
+      tags:
+        - Departments
       security:
         - bearerAuth: []
       responses:
         '200':
           description: Paginated departments
+      operationId: getDepartments
     post:
       summary: Create a department (admin+)
-      tags: [Departments]
+      tags:
+        - Departments
       security:
         - bearerAuth: []
       responses:
         '201':
           description: Department created
-
+      operationId: postDepartments
+  /departments/{id}:
+    get:
+      summary: Get a department
+      tags:
+        - Departments
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Department retrieved successfully
+        '401':
+          description: Authentication required
+        '404':
+          description: Department not found
+      operationId: getDepartmentsId
+    patch:
+      summary: Update a department
+      tags:
+        - Departments
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
+                description:
+                  type: string
+                  maxLength: 500
+                  nullable: true
+                headId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                isActive:
+                  type: boolean
+      responses:
+        '200':
+          description: Department updated successfully
+        '400':
+          description: Invalid department data
+        '403':
+          description: Administrator role required
+        '404':
+          description: Department not found
+      operationId: patchDepartmentsId
+    delete:
+      summary: Delete a department
+      tags:
+        - Departments
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Department deleted successfully
+        '403':
+          description: Administrator role required
+        '404':
+          description: Department not found
+      operationId: deleteDepartmentsId
+  /departments/{id}/members/{memberId}:
+    delete:
+      summary: Remove a member from a department
+      tags:
+        - Departments
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: path
+          name: memberId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Member removed from department
+        '403':
+          description: Department head role required
+        '404':
+          description: Department or member not found
+      operationId: deleteDepartmentsIdMembersMemberId
   /departments/{id}/members:
     post:
       summary: Assign a member to a department
-      tags: [Departments]
+      tags:
+        - Departments
       security:
         - bearerAuth: []
       parameters:
@@ -487,41 +889,55 @@ paths:
       responses:
         '201':
           description: Member assigned
-
+      operationId: postDepartmentsIdMembers
   /events:
     get:
       summary: List published events (public)
-      tags: [Events]
+      tags:
+        - Events
+      security:
+        - {}
+        - bearerAuth: []
       responses:
         '200':
           description: Paginated events
+      operationId: getEvents
     post:
       summary: Create an event (admin+)
-      tags: [Events]
+      tags:
+        - Events
       security:
         - bearerAuth: []
       responses:
         '201':
           description: Event created
-
+      operationId: postEvents
   /events/{id}:
     get:
       summary: Get event details
-      tags: [Events]
+      tags:
+        - Events
+      security:
+        - {}
+        - bearerAuth: []
       responses:
         '200':
           description: Event details
+      operationId: getEventsId
     patch:
       summary: Update an event (admin+)
-      tags: [Events]
+      tags:
+        - Events
       security:
         - bearerAuth: []
       responses:
         '200':
           description: Event updated
+      operationId: patchEventsId
     delete:
       summary: Archive or delete an event (admin+)
-      tags: [Events]
+      tags:
+        - Events
       security:
         - bearerAuth: []
       responses:
@@ -529,229 +945,931 @@ paths:
           description: Event archived
         '204':
           description: Event deleted
-
+      operationId: deleteEventsId
   /announcements:
     get:
       summary: List published announcements (public)
-      tags: [Announcements]
+      tags:
+        - Announcements
+      security:
+        - {}
+        - bearerAuth: []
       responses:
         '200':
           description: Paginated announcements
+      operationId: getAnnouncements
     post:
       summary: Create an announcement (admin+)
-      tags: [Announcements]
+      tags:
+        - Announcements
       security:
         - bearerAuth: []
       responses:
         '201':
           description: Announcement created
-
+      operationId: postAnnouncements
   /announcements/{id}:
     patch:
       summary: Update an announcement (admin+)
-      tags: [Announcements]
+      tags:
+        - Announcements
       security:
         - bearerAuth: []
       responses:
         '200':
           description: Announcement updated
-
+      operationId: patchAnnouncementsId
+    get:
+      summary: Get an announcement
+      tags:
+        - Announcements
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Announcement retrieved successfully
+        '404':
+          description: Announcement not found
+      operationId: getAnnouncementsId
+    delete:
+      summary: Delete an announcement
+      tags:
+        - Announcements
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Announcement deleted successfully
+        '403':
+          description: Administrator role required
+        '404':
+          description: Announcement not found
+      operationId: deleteAnnouncementsId
   /attendance:
     post:
       summary: Record attendance (worker+)
-      tags: [Attendance]
+      tags:
+        - Attendance
       security:
         - bearerAuth: []
       responses:
         '201':
           description: Attendance recorded
+      operationId: postAttendance
     get:
       summary: List attendance records (worker+)
-      tags: [Attendance]
+      tags:
+        - Attendance
       security:
         - bearerAuth: []
       responses:
         '200':
           description: Paginated records
-
+      operationId: getAttendance
   /attendance/summary:
     get:
       summary: Get attendance summary (pastor+)
-      tags: [Attendance]
+      tags:
+        - Attendance
       security:
         - bearerAuth: []
       responses:
         '200':
           description: Attendance summary
-
+      operationId: getAttendanceSummary
   /first-timers:
     post:
       summary: Register a first-time visitor (worker+)
-      tags: [First Timers]
+      tags:
+        - First Timers
       security:
         - bearerAuth: []
       responses:
         '201':
           description: First-timer registered
+      operationId: postFirstTimers
     get:
       summary: List first-timers (worker+)
-      tags: [First Timers]
+      tags:
+        - First Timers
       security:
         - bearerAuth: []
       responses:
         '200':
           description: Paginated first-timer records
-
-  /first-timers/{id}:
-    patch:
-      summary: Update follow-up status (worker+)
-      tags: [First Timers]
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          description: Record updated
-
-  /rosters:
-    get:
-      summary: List service rosters (worker+)
-      tags: [Rosters]
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          description: Paginated rosters
+      operationId: getFirstTimers
+  /attendance/bulk:
     post:
-      summary: Create a service roster (department_head+)
-      tags: [Rosters]
+      summary: Record attendance for multiple members
+      description: Accepts between 1 and 500 attendance records.
+      tags:
+        - Attendance
       security:
         - bearerAuth: []
-      responses:
-        '201':
-          description: Roster created
-
-  /rosters/{id}:
-    patch:
-      summary: Update roster and assignments (department_head+)
-      tags: [Rosters]
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          description: Roster updated
-
-  /sermons:
-    get:
-      summary: List published sermons (public)
-      tags: [Sermons]
-      responses:
-        '200':
-          description: Paginated sermons
-    post:
-      summary: Create sermon metadata (pastor+)
-      tags: [Sermons]
-      security:
-        - bearerAuth: []
-      responses:
-        '201':
-          description: Sermon created
-
-  /sermons/{id}:
-    get:
-      summary: Get sermon details
-      tags: [Sermons]
-      responses:
-        '200':
-          description: Sermon details
-    patch:
-      summary: Update sermon metadata (pastor+)
-      tags: [Sermons]
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          description: Sermon updated
-
-  /sermons/{id}/transcription-jobs:
-    post:
-      summary: Request sermon transcription via Python service (admin+)
-      tags: [Sermons]
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          description: Transcription job submitted
-        '502':
-          description: Python transcription service unavailable
-
-  /sermons/{id}/transcript:
-    get:
-      summary: Retrieve available transcript (authenticated)
-      tags: [Sermons]
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          description: Transcript data or pending status
-
-  /donations/checkout:
-    post:
-      summary: Initiate a Stripe Checkout session
-      tags: [Donations]
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [amount, purpose, successUrl, cancelUrl]
+              required:
+                - records
               properties:
-                amount:
-                  type: number
-                currency:
+                records:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: object
+                    required:
+                      - serviceDate
+                    properties:
+                      memberId:
+                        type: string
+                        format: uuid
+                        nullable: true
+                      eventId:
+                        type: string
+                        format: uuid
+                        nullable: true
+                      serviceDate:
+                        type: string
+                        format: date-time
+                      attendanceType:
+                        type: string
+                        enum:
+                          - SUNDAY_SERVICE
+                          - MIDWEEK
+                          - SPECIAL_EVENT
+                          - DEPARTMENT
+                        default: SUNDAY_SERVICE
+                      notes:
+                        type: string
+                        maxLength: 500
+                        nullable: true
+      responses:
+        '201':
+          description: Attendance records created successfully
+        '400':
+          description: Invalid attendance records
+        '403':
+          description: Worker role required
+      operationId: postAttendanceBulk
+  /first-timers/{id}:
+    patch:
+      summary: Update follow-up status (worker+)
+      tags:
+        - First Timers
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Record updated
+      operationId: patchFirstTimersId
+    get:
+      summary: Get a first timer
+      tags:
+        - First Timers
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: First timer retrieved successfully
+        '401':
+          description: Authentication required
+        '403':
+          description: Worker role required
+        '404':
+          description: First timer not found
+      operationId: getFirstTimersId
+  /rosters:
+    get:
+      summary: List service rosters (worker+)
+      tags:
+        - Rosters
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Paginated rosters
+      operationId: getRosters
+    post:
+      summary: Create a service roster (department_head+)
+      tags:
+        - Rosters
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Roster created
+      operationId: postRosters
+  /rosters/{id}:
+    patch:
+      summary: Update roster and assignments (department_head+)
+      tags:
+        - Rosters
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Roster updated
+      operationId: patchRostersId
+    get:
+      summary: Get a service roster
+      tags:
+        - Rosters
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Roster retrieved successfully
+        '403':
+          description: Worker role required
+        '404':
+          description: Roster not found
+      operationId: getRostersId
+    delete:
+      summary: Delete a service roster
+      tags:
+        - Rosters
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Roster deleted successfully
+        '403':
+          description: Administrator role required
+        '404':
+          description: Roster not found
+      operationId: deleteRostersId
+  /sermons:
+    get:
+      summary: List published sermons (public)
+      tags:
+        - Sermons
+      security:
+        - {}
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Paginated sermons
+      operationId: getSermons
+    post:
+      summary: Create sermon metadata (pastor+)
+      tags:
+        - Sermons
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Sermon created
+      operationId: postSermons
+  /sermons/{id}:
+    get:
+      summary: Get sermon details
+      tags:
+        - Sermons
+      security:
+        - {}
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Sermon details
+      operationId: getSermonsId
+    patch:
+      summary: Update sermon metadata (pastor+)
+      tags:
+        - Sermons
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Sermon updated
+      operationId: patchSermonsId
+    delete:
+      summary: Delete a sermon
+      tags:
+        - Sermons
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Sermon deleted successfully
+        '403':
+          description: Administrator role required
+        '404':
+          description: Sermon not found
+      operationId: deleteSermonsId
+  /sermons/{id}/transcription-jobs:
+    post:
+      summary: Request automatic sermon speech-to-text transcription (not implemented)
+      description: >-
+        Automatic speech-to-text is outside the current project scope. Use PUT /sermons/{id}/transcript to import an
+        existing transcript or exported captions.
+      tags:
+        - Sermons
+      security:
+        - bearerAuth: []
+      responses:
+        '501':
+          description: Automatic speech-to-text is not implemented
+      operationId: postSermonsIdTranscriptionJobs
+  /sermons/{id}/transcript:
+    put:
+      summary: Import admin-provided sermon transcript (admin)
+      description: Accepts plain text or SRT/VTT exported captions.
+      tags:
+        - Sermons
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - content
+              properties:
+                format:
                   type: string
-                  default: NGN
-                purpose:
+                  enum:
+                    - text
+                    - srt
+                    - vtt
+                  default: text
+                content:
                   type: string
-                donorName:
+                  maxLength: 1000000
+                language:
                   type: string
-                donorEmail:
+                  default: en
+                source:
                   type: string
-                successUrl:
+                  enum:
+                    - manual
+                    - youtube_captions
+                  default: manual
+                youtubeVideoId:
                   type: string
-                cancelUrl:
+                  pattern: ^[A-Za-z0-9_-]{11}$
+      responses:
+        '200':
+          description: Transcript imported successfully
+        '422':
+          description: Transcript content failed validation
+        '502':
+          description: Django transcript service unavailable
+      operationId: putSermonsIdTranscript
+    get:
+      summary: Retrieve available transcript (authenticated)
+      tags:
+        - Sermons
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Transcript data or pending status
+      operationId: getSermonsIdTranscript
+  /contact/prayer-requests:
+    post:
+      summary: Submit a prayer request (public)
+      tags:
+        - Contact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                  nullable: true
+                phone:
+                  type: string
+                  nullable: true
+                category:
+                  type: string
+                  nullable: true
+                request:
+                  type: string
+                isConfidential:
+                  type: boolean
+                  default: false
+      responses:
+        '201':
+          description: Prayer request submitted
+      operationId: postContactPrayerRequests
+    get:
+      summary: List prayer requests (worker+)
+      tags:
+        - Contact
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - in: query
+          name: status
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated prayer requests
+        '403':
+          description: Worker role required
+      operationId: getContactPrayerRequests
+  /contact/prayer-requests/{id}/status:
+    patch:
+      summary: Update prayer request status (pastor+)
+      tags:
+        - Contact
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+      responses:
+        '200':
+          description: Prayer request updated
+        '403':
+          description: Pastor role required
+        '404':
+          description: Prayer request not found
+      operationId: patchContactPrayerRequestsIdStatus
+  /contact/testimonies:
+    post:
+      summary: Submit a testimony (public)
+      tags:
+        - Contact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                  nullable: true
+                category:
+                  type: string
+                  nullable: true
+                testimony:
+                  type: string
+                sharePublicly:
+                  type: boolean
+                  default: true
+      responses:
+        '201':
+          description: Testimony submitted successfully
+      operationId: postContactTestimonies
+    get:
+      summary: List publicly approved testimonies
+      description: Returns only testimonies that are approved and marked for public sharing.
+      tags:
+        - Contact
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: Paginated public testimonies
+      operationId: getContactTestimonies
+  /contact/messages:
+    post:
+      summary: Submit a contact message (public)
+      tags:
+        - Contact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                subject:
+                  type: string
+                message:
                   type: string
       responses:
         '201':
-          description: Checkout session created with URL
-
+          description: Contact message submitted
+      operationId: postContactMessages
+    get:
+      summary: List contact messages (admin+)
+      tags:
+        - Contact
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - in: query
+          name: unread
+          schema:
+            type: string
+            enum:
+              - 'true'
+              - 'false'
+      responses:
+        '200':
+          description: Paginated contact messages
+        '403':
+          description: Administrator role required
+      operationId: getContactMessages
+  /contact/messages/{id}/read:
+    patch:
+      summary: Mark a contact message as read (admin+)
+      tags:
+        - Contact
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Message marked as read
+        '403':
+          description: Administrator role required
+        '404':
+          description: Contact message not found
+      operationId: patchContactMessagesIdRead
+  /contact/department-joins:
+    post:
+      summary: Submit a department join request (public)
+      description: Authentication is optional. When a valid user is authenticated, the request is associated with that account.
+      tags:
+        - Contact
+      security:
+        - {}
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                phone:
+                  type: string
+                  nullable: true
+                departmentId:
+                  type: string
+                  format: uuid
+                departmentName:
+                  type: string
+                reason:
+                  type: string
+                  nullable: true
+      responses:
+        '201':
+          description: Department join request submitted
+        '409':
+          description: A request for this email and department already exists
+      operationId: postContactDepartmentJoins
+    get:
+      summary: List department join requests (department head+)
+      tags:
+        - Contact
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - in: query
+          name: status
+          schema:
+            type: string
+        - in: query
+          name: departmentId
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Paginated department join requests
+        '403':
+          description: Department head role required
+      operationId: getContactDepartmentJoins
+  /contact/department-joins/{id}/status:
+    patch:
+      summary: Update department join request status (department head+)
+      tags:
+        - Contact
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+      responses:
+        '200':
+          description: Department join request updated
+        '403':
+          description: Department head role required
+        '404':
+          description: Department join request not found
+      operationId: patchContactDepartmentJoinsIdStatus
+  /users:
+    get:
+      summary: List users (admin+)
+      tags:
+        - Users
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - in: query
+          name: role
+          schema:
+            type: string
+            enum:
+              - MEMBER
+              - WORKER
+              - DEPARTMENT_HEAD
+              - PASTOR
+              - ADMIN
+              - SUPER_ADMIN
+        - in: query
+          name: search
+          schema:
+            type: string
+            maxLength: 100
+        - in: query
+          name: sort
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated users
+        '403':
+          description: Administrator role required
+      operationId: getUsers
+  /users/{id}:
+    get:
+      summary: Get a user by ID (admin+)
+      tags:
+        - Users
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User retrieved successfully
+        '403':
+          description: Administrator role required
+        '404':
+          description: User not found
+      operationId: getUsersId
+  /users/{id}/role:
+    patch:
+      summary: Change a user's role (super admin only)
+      tags:
+        - Users
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - role
+              properties:
+                role:
+                  type: string
+                  enum:
+                    - MEMBER
+                    - WORKER
+                    - DEPARTMENT_HEAD
+                    - PASTOR
+                    - ADMIN
+                    - SUPER_ADMIN
+      responses:
+        '200':
+          description: User role updated successfully
+        '400':
+          description: Invalid role or self-role change is not allowed
+        '403':
+          description: Super administrator role required
+        '404':
+          description: User not found
+      operationId: patchUsersIdRole
+  /users/{id}/status:
+    patch:
+      summary: Activate or deactivate a user account (admin+)
+      tags:
+        - Users
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - isActive
+              properties:
+                isActive:
+                  type: boolean
+      responses:
+        '200':
+          description: User account status updated
+        '400':
+          description: Self-deactivation is not allowed
+        '403':
+          description: Administrator role required
+        '404':
+          description: User not found
+      operationId: patchUsersIdStatus
   /donations:
     get:
       summary: List donations (pastor+)
-      tags: [Donations]
+      tags:
+        - Donations
       security:
         - bearerAuth: []
       responses:
         '200':
           description: Paginated donations
-
+      operationId: getDonations
   /donations/{id}:
     get:
       summary: Get a specific donation record (pastor+)
-      tags: [Donations]
+      tags:
+        - Donations
       security:
         - bearerAuth: []
       responses:
         '200':
           description: Donation record
-
-  /payments/webhook:
-    post:
-      summary: Stripe payment webhook receiver
-      tags: [Donations]
-      description: |
-        Receives Stripe webhook events. The `Stripe-Signature` header must be present.
-        This endpoint is rate-limited and processes events idempotently.
-      responses:
-        '200':
-          description: Event received
+      operationId: getDonationsId
