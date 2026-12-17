@@ -18,6 +18,18 @@ async function startServer() {
   const server = app.listen(PORT, () => {
     logger.info(`🚀  Church backend running on port ${PORT} [${env.NODE_ENV}]`);
     logger.info(`📖  API docs: http://localhost:${PORT}/api/docs`);
+    if (process.env.RUN_DJANGO_INTEGRATION_DIAGNOSTIC === 'true') {
+      logger.info('Starting temporary Django integration diagnostic');
+
+      Promise.resolve()
+        .then(() => require('./diagnostics/verifyPythonService')())
+        .catch((error) => {
+          logger.error(
+            { message: error.message },
+            'Django integration diagnostic could not run'
+          );
+        });
+    }
   });
 
   // ─── Graceful shutdown ──────────────────────────────────
